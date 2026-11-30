@@ -32,6 +32,8 @@ else ifeq ($(CHIPARCH),hi3520dv200)
     include $(src)/hi3520dv200.kbuild
 else ifeq ($(CHIPARCH),hi3536dv100)
     include $(src)/hi3536dv100.kbuild
+else ifeq ($(CHIPARCH),hi3521dv100)
+    include $(src)/hi3521dv100.kbuild
 else ifeq ($(CHIPARCH),hi3516cv6xx)
     include $(src)/hi3516cv6xx.kbuild
 else ifeq ($(CHIPARCH),hi3519dv500)
