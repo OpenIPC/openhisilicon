@@ -1,0 +1,131 @@
+# hi3521a SoC family build configuration
+#
+# Hi3521A and Hi3520DV300 (one die): single Cortex-A7 DVR/NVR SoC with
+# analog video input (VI) and decode + VO/HDMI, kernel 3.10.0. Everything
+# the vendor SDK supplies as kernel source is mirrored verbatim from
+# Hi3521A_SDK_V1.0.5.0, laid out as for hi3536dv100:
+#
+#   package/drv       mmz         -> mmz/hi3521a/          open_mmz.ko
+#                     himedia     -> himedia/hi3521a/      open_hi_media.ko
+#                     hiuser      -> hiuser/hi3521a/       open_hiuser.ko
+#                     wtdg        -> wdt/hi3521a/          open_wdt.ko
+#                     rtc         -> rtc/hi3521a/          open_hi_rtc.ko
+#                     hisi-irda   -> ir/hi3521a/           open_hi_ir.ko
+#                     cipher/{src,include} -> cipher/hi3521a/  open_hi_cipher.ko
+#   package/mpp       extdrv/nvp6124     -> nvp6124/hi3521a/     open_nvp6124.ko
+#                     extdrv/tp2823      -> tp2823/hi3521a/      open_tp2823.ko
+#                     extdrv/tlv320aic31 -> tlv320aic31/hi3521a/ open_tlv_320aic31.ko
+#                     include (+ mkp/)   -> include/hi3521a/     (headers only)
+#
+#   package/mpp       ko/*.ko (closed)   -> obj/hi3521a/<mod>.o   open_<mod>.ko
+#                                           + init/hi3521a/<mod>_init.c
+#
+# This SDK predates OSAL: the media memory allocator (mmz), the media device
+# registry (hi_media) and the user cache helper (hiuser) are modules of their
+# own, all with source, and the closed MPP modules call them and the kernel
+# directly. The MPP modules have no source, only finished .ko files: base,
+# sys, vdec, vfmw, jpegd, tde, region, vgs, viu, vpss, vou, hifb, hdmi, rc,
+# venc, chnl, h264e, jpege, vda, ive and the audio set (aio, ai, ao, aenc,
+# adec). scripts/ko2obj.sh turns each into a relinkable object (init_module
+# renamed, the SDK kernel's struct module and .modinfo set aside), and the
+# wrapper in init/ gives it entry points, as for hi3536dv100. They keep their
+# EXPORT_SYMBOLs and module_params. Because they reach the kernel directly,
+# they rely on OpenIPC's hisilicon-hi3521a kernel being the SDK's 3.10.0 tree
+# with the structure-shaping options of hi3521a_full_defconfig (UP, no
+# preemption, no lock debugging) -- which is what that branch carries. To
+# regenerate the objects, from the SDK's mpp/ko:
+#
+#   for f in hi3521a_*.ko hifb.ko; do
+#     m=${f%.ko}; m=${m#hi3521a_}; m=${m#hi_}
+#     scripts/ko2obj.sh arm-openipc-linux-gnueabi-objcopy hi3521a \
+#       mpp/ko/$f kernel/obj/hi3521a/$m.o
+#   done
+#
+# The SDK's mmz.ko, hiuser.ko, hi_media.ko and hi_rtc.ko are not relinked:
+# all four have source.
+#
+# Not here, by design:
+#   - libmpi and the other userspace libraries: closed, and built against
+#     uClibc only; they are not part of this tree.
+#   - mpp/sample, mpp/tools: userspace demos and debug tools, out of scope as
+#     for hi3536dv100.
+#   - the pinmux/crg/sysctl shell scripts in mpp/ko: firmware's
+#     load_hisilicon applies the same registers.
+#   - the kernel, U-Boot and host tools under osdrv/: those belong to
+#     OpenIPC/linux and the bootloader repos.
+
+A521_INC = include/hi3521a
+
+ccflags-y += -I$(src)/$(A521_INC)
+ccflags-y += -I$(src)/$(A521_INC)/mkp
+
+# --- Media memory zone allocator (vendor module name: mmz.ko) ---
+A521_MMZ_DIR = mmz/hi3521a
+CFLAGS_media-mem.o := -DHICHIP=0x3521a100
+$(PREFIX)mmz-objs := \
+	$(A521_MMZ_DIR)/media-mem.o \
+	$(A521_MMZ_DIR)/mmz-userdev.o
+obj-m += $(PREFIX)mmz.o
+
+# --- Media device registry (vendor module name: hi_media.ko) ---
+$(PREFIX)hi_media-objs := \
+	himedia/hi3521a/himedia.o \
+	himedia/hi3521a/base.o
+obj-m += $(PREFIX)hi_media.o
+
+# --- User-space cache helper (vendor module name: hiuser.ko) ---
+$(PREFIX)hiuser-objs := \
+	hiuser/hi3521a/cache-l1.o \
+	hiuser/hi3521a/hi_user.o
+obj-m += $(PREFIX)hiuser.o
+
+# --- Watchdog (vendor module name: wdt.ko) ---
+$(PREFIX)wdt-objs := wdt/hi3521a/hi_wdt.o
+obj-m += $(PREFIX)wdt.o
+
+# --- RTC (vendor module name: hi_rtc.ko) ---
+# HI_XXXX is what the SDK's Makefile.param passes as HI_FPGA for silicon.
+CFLAGS_hi_rtc.o := -DHI_XXXX
+$(PREFIX)hi_rtc-objs := rtc/hi3521a/hi_rtc.o
+obj-m += $(PREFIX)hi_rtc.o
+
+# --- IR receiver (vendor module name: hi_ir.ko) ---
+$(PREFIX)hi_ir-objs := ir/hi3521a/hiir.o
+obj-m += $(PREFIX)hi_ir.o
+
+# --- Cipher engine (vendor module name: hi_cipher.ko) ---
+# Its include/ carries its own hi_type.h, which differs from the MPP one, so
+# the paths are given per object rather than added to ccflags-y.
+# hi_unf_cipher.c (userspace library) and test_cipher.c are mirrored but not
+# part of the module, as in the vendor Makefile.
+A521_CIPHER_DIR = cipher/hi3521a
+A521_CIPHER_CFLAGS := -I$(src)/$(A521_CIPHER_DIR) -I$(src)/$(A521_CIPHER_DIR)/include \
+	-I$(src)/$(A521_MMZ_DIR) -DHI_XXXX
+CFLAGS_drv_cipher.o  := $(A521_CIPHER_CFLAGS)
+CFLAGS_hal_cipher.o  := $(A521_CIPHER_CFLAGS)
+CFLAGS_cipher_intf.o := $(A521_CIPHER_CFLAGS)
+$(PREFIX)hi_cipher-objs := \
+	$(A521_CIPHER_DIR)/drv_cipher.o \
+	$(A521_CIPHER_DIR)/hal_cipher.o \
+	$(A521_CIPHER_DIR)/cipher_intf.o
+obj-m += $(PREFIX)hi_cipher.o
+
+# --- Analog HD video decoders (vendor names: nvp6124.ko, tp2823.ko) ---
+# Both talk to the kernel's I2C adapter (the SDK kernel's i2c-hisilicon).
+$(PREFIX)nvp6124-objs := \
+	nvp6124/hi3521a/nvp6124_drv.o \
+	nvp6124/hi3521a/coax_protocol.o \
+	nvp6124/hi3521a/video_eq.o \
+	nvp6124/hi3521a/video.o \
+	nvp6124/hi3521a/motion.o \
+	nvp6124/hi3521a/audio.o
+obj-m += $(PREFIX)nvp6124.o
+
+$(PREFIX)tp2823-objs := tp2823/hi3521a/tp2823.o
+obj-m += $(PREFIX)tp2823.o
+
+# --- TLV320AIC31 audio codec (vendor module name: tlv_320aic31.ko) ---
+# The SDK builds it against the kernel I2C driver (HI_I2C).
+CFLAGS_tlv320aic31.o := -DHI_I2C
+$(PREFIX)tlv_320aic31-objs := tlv320aic31/hi3521a/tlv320aic31.o
+obj-m += $(PREFIX)tlv_320aic31.o
