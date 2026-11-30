@@ -129,3 +129,10 @@ obj-m += $(PREFIX)tp2823.o
 CFLAGS_tlv320aic31.o := -DHI_I2C
 $(PREFIX)tlv_320aic31-objs := tlv320aic31/hi3521a/tlv320aic31.o
 obj-m += $(PREFIX)tlv_320aic31.o
+
+# --- MPP modules (closed, relinked from the SDK's .ko) ---
+A521_BLOBS := base sys vdec vfmw jpegd tde region vgs viu vpss vou hifb hdmi \
+	rc venc chnl h264e jpege vda ive aio ai ao aenc adec
+$(foreach b,$(A521_BLOBS),$(eval $(PREFIX)$(b)-objs := \
+	obj/hi3521a/$(b).o init/hi3521a/$(b)_init.o))
+obj-m += $(addprefix $(PREFIX),$(addsuffix .o,$(A521_BLOBS)))
