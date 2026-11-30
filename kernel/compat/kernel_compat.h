@@ -238,6 +238,11 @@ static inline void compat_do_gettimeofday(struct compat_timeval *tv)
 #if __has_include(<linux/dma-map-ops.h>)
 #include <linux/dma-map-ops.h>
 #elif __has_include(<linux/dma-contiguous.h>)
+/* 3.10's dma-contiguous.h uses phys_addr_t, bool, NULL and ENOSYS
+ * without including what defines them. */
+#include <linux/types.h>
+#include <linux/stddef.h>
+#include <linux/errno.h>
 #include <linux/dma-contiguous.h>
 #endif
 
