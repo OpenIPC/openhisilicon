@@ -1,5 +1,5 @@
 # gk7205v500 SoC family (XMedia xm720xxxx: GK7205V500/V510/V530, GK7202V330,
-# GK7201V200) build configuration
+# GK7201V200/V300) build configuration
 #
 # Vendor SDK: XMediaIPCLinuxV100R002C00SPC020 (MPP_V1.0.0.0 B00, objects dated
 # Apr 2023). Kernel target: openipc/linux 4.9.37, ARMv7 Cortex-A7, musl.
@@ -29,6 +29,9 @@
 # must keep that config's struct layouts -- CONFIG_PM and CONFIG_MODULE_UNLOAD
 # in particular stay off (CONFIG_PM moves struct device's fields).
 
+# V500 stays the default, so GK7205V500/V510/V530 builds need nothing; a
+# GK7201V200 or GK7201V300 build must pass XM_SET=V200 (firmware's
+# hisilicon-opensdk.mk does), or its modules will not match the die.
 XM_SET ?= V500
 ifeq ($(XM_SET),V200)
     XM_CHIP := xm72050200
