@@ -241,6 +241,16 @@ static const struct {
 } chip_alias[] = {
     { "gk7201v200", "xm72050200" },
     { "xm72010200", "xm72050200" },  /* GK7201V200: V200 die, stock uses this id */
+    /*
+     * GK7201V300 matches GK7201V200 in every vendor source that has both
+     * (kernel machine, device tree, sdhci; clocks differ only in the UART1/2
+     * parent), and the SDK's chip.c tells them apart only by version bits
+     * 0x68 vs 0x6a. Its efuse SKU is
+     * one of the two 0xDx codes the vendor's 2024 sys.ko accepts (0xD0/D1,
+     * 0xD4/D5), which the efuse shadow already presents as 0x1x.
+     */
+    { "gk7201v300", "xm72050200" },
+    { "xm72010300", "xm72050200" },
     { "gk7205v500", "xm72050500" },
     { "gk7205v510", "xm72050510" },
     { "gk7205v530", "xm72050530" },
@@ -264,7 +274,8 @@ static int chip_id_is_v200(unsigned int chip_id)
 {
     return (chip_id == 0x72050200) || (chip_id == 0x72020300) ||
            (chip_id == 0x72050300) || (chip_id == 0x76050100) ||
-           (chip_id == 0x72050210) || (chip_id == 0x72010200);
+           (chip_id == 0x72050210) || (chip_id == 0x72010200) ||
+           (chip_id == 0x72010300);
 }
 
 int clkcfg(const char *s, int cmos_yuv_flag ,const char *sensor)

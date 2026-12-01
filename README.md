@@ -16,7 +16,7 @@ Replaces the proprietary SDK that HiSilicon ships to camera manufacturers. Used 
 | V3.5 | hi3516cv500 | hi3516cv500, hi3516av300, hi3516dv300 | Cortex-A7 | `hi3516cv500` |
 | V4 | hi3516ev200 | hi3516ev200, hi3516ev300, hi3518ev300, hi3516dv200 | Cortex-A7 | `hi3516ev200` |
 | V4/Goke | gk7205v200 | gk7205v200, gk7205v300, gk7202v300, gk7605v100 | Cortex-A7 | `gk7205v200` |
-| V4/XMedia | gk7205v500 | gk7205v500, gk7205v510, gk7205v530, gk7202v330, gk7201v200 | Cortex-A7 | `gk7205v500` (`XM_SET=V200` for gk7201v200) |
+| V4/XMedia | gk7205v500 | gk7205v500, gk7205v510, gk7205v530, gk7202v330, gk7201v200, gk7201v300 | Cortex-A7 | `gk7205v500` (`XM_SET=V200` for gk7201v200 and gk7201v300) |
 | Goke/XMedia Lotus | gk7206v100 | gk7206v10, gk7206v10b, gk7206v11, gk7206v11a, gk7206v11at, gk7206v12a | 2× Cortex-A7 + RISC-V MCU | `gk7206v100` |
 | NVR | hi3536dv100 | hi3536dv100 | Cortex-A7 | `hi3536dv100` |
 | DVR | hi3521dv100 | hi3521dv100, hi3520dv400 | Cortex-A7 | `hi3521dv100` |

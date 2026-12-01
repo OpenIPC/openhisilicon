@@ -5,8 +5,9 @@
  * sys, vi, vpss and venc read the efuse word at 0x100a0028 (through the
  * pointer sys hands out as SYS_HAL_GetEfuseAddr) and pick their
  * capabilities from bits [7:4]: 1..8 and 10..12 in this SDK release.
- * GK7201V200 fuses 0xD0/0xD4, which only the vendor's 2024 blobs know;
- * with it, sys refuses to start and venc cannot create a channel.
+ * GK7201V200 and GK7201V300 fuse 0xDx codes, which only the vendor's 2024
+ * blobs know (their sys.ko accepts exactly 0xD0/D1 and 0xD4/D5; V200 is
+ * 0xD4); with one, sys refuses to start and venc cannot create a channel.
  *
  * sys.o is linked with osal_ioremap/osal_iounmap redirected here. The
  * efuse block is handed out as a RAM copy of its first 0x100 bytes (the
