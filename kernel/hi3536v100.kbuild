@@ -1,0 +1,111 @@
+# hi3536v100 SoC family build configuration
+#
+# Hi3536 V100 (chip id 0x35360100): quad Cortex-A17 + Cortex-A7 NVR SoC,
+# vendor kernel 3.10.0 (OpenIPC/linux hisilicon-hi3536v100). Not the
+# Hi3536DV100 of hi3536dv100.kbuild. Everything the vendor SDK supplies as
+# kernel source is mirrored verbatim from Hi3536_SDK_V2.0.2.0:
+#
+#   package/drv.tgz     mmz         -> mmz/hi3536v100/          open_mmz.ko
+#                       himedia     -> himedia/hi3536v100/      open_hi_media.ko
+#                       hiuser      -> hiuser/hi3536v100/       open_hiuser.ko
+#                       hidmac      -> hidmac/hi3536v100/       open_hidmac.ko
+#                       rtc         -> rtc/hi3536v100/          open_hi_rtc.ko
+#                       wtdg        -> wdt/hi3536v100/          open_wdt.ko
+#                       hisi-irda   -> ir/hi3536v100/           open_hi_ir.ko
+#                       cipher/src  -> cipher/hi3536v100/       open_hi_cipher.ko
+#                       cipher/include -> cipher/hi3536v100/inc/
+#   mpp_single.tgz      extdrv/gpio_i2c_8b  -> gpio_i2c/hi3536v100/    open_gpioi2c.ko
+#                       extdrv/tlv320aic31  -> tlv320aic31/hi3536v100/ open_tlv_320aic31.ko
+#                       include (+ mkp/)    -> include/hi3536v100/     (headers only)
+#
+# The single-CPU (A17 only) SDK set: mpp_single, osdrv CPU_TYPE=single.
+#
+# Not here:
+#   - the MPP modules (hi3536_base, sys, vdec, vfmw, vou, hifb, hdmi, ...):
+#     closed, only finished .ko files. This SoC runs the vendor's own 3.10
+#     kernel, with the vendor's struct layouts, so firmware's
+#     hisilicon-osdrv-hi3536v100 ships them as they are, as
+#     hisilicon-osdrv-hi3520dv200 does; no relinking (ko2obj) is needed.
+#     They need mmz, hi_media and hiuser, which come from here.
+#   - an OSAL and sys_config: this SDK generation has neither.
+#   - the slave A7's modules (mpp_slave, osdrv_slave), PCIe MCC and the
+#     userspace libraries, which stay in firmware.
+
+# --- MMZ (media memory zone allocator; vendor name mmz.ko) ---
+V100_MMZ_DIR = mmz/hi3536v100
+CFLAGS_media-mem.o   := -DHICHIP=0x35360100
+CFLAGS_mmz-userdev.o := -DHICHIP=0x35360100
+$(PREFIX)mmz-objs := \
+	$(V100_MMZ_DIR)/media-mem.o \
+	$(V100_MMZ_DIR)/mmz-userdev.o
+obj-m += $(PREFIX)mmz.o
+
+# --- himedia (the /dev/<mpp> device base; vendor name hi_media.ko) ---
+$(PREFIX)hi_media-objs := \
+	himedia/hi3536v100/himedia.o \
+	himedia/hi3536v100/base.o
+obj-m += $(PREFIX)hi_media.o
+
+# --- hiuser (cache maintenance for userspace; vendor name hiuser.ko) ---
+$(PREFIX)hiuser-objs := \
+	hiuser/hi3536v100/cache-l1.o \
+	hiuser/hi3536v100/hi_user.o
+obj-m += $(PREFIX)hiuser.o
+
+# --- DMA controller (vendor name hidmac.ko) ---
+CFLAGS_hi_dmac.o := -Dhi3536 -DHICHIP=0x35360100 -DHI_RELEASE -DHI_XXXX
+$(PREFIX)hidmac-objs := hidmac/hi3536v100/hi_dmac.o
+obj-m += $(PREFIX)hidmac.o
+
+# --- RTC (vendor name hi_rtc.ko) ---
+CFLAGS_hi_rtc.o := -DHI_XXXX
+$(PREFIX)hi_rtc-objs := rtc/hi3536v100/hi_rtc.o
+obj-m += $(PREFIX)hi_rtc.o
+
+# --- Watchdog (vendor name wdt.ko) ---
+CFLAGS_hi_wdt.o := -I$(src)/wdt/hi3536v100
+$(PREFIX)wdt-objs := wdt/hi3536v100/hi_wdt.o
+obj-m += $(PREFIX)wdt.o
+
+# --- IR receiver (vendor name hi_ir.ko) ---
+$(PREFIX)hi_ir-objs := ir/hi3536v100/hiir.o
+obj-m += $(PREFIX)hi_ir.o
+
+# --- Cipher engine (vendor name hi_cipher.ko) ---
+# CONFIG_CIPHER_MULTICIPHER_SUPPORT and CONFIG_CIPHER_HASH_SUPPORT are on
+# in the SDK's drv/cipher/Makefile; api/ is the userspace library, not
+# part of the module. It reaches MMZ through mmz/hi3536v100's headers.
+V100_CIPHER_DIR = cipher/hi3536v100
+V100_CIPHER_CFLAGS := -I$(src)/$(V100_CIPHER_DIR) \
+	-I$(src)/$(V100_CIPHER_DIR)/drv \
+	-I$(src)/$(V100_CIPHER_DIR)/drv/cipher \
+	-I$(src)/$(V100_CIPHER_DIR)/drv/hash \
+	-I$(src)/$(V100_CIPHER_DIR)/include \
+	-I$(src)/$(V100_CIPHER_DIR)/inc \
+	-I$(src)/$(V100_MMZ_DIR) \
+	-DCFG_HI_CIPHER_MULTICIPHER_SUPPORT -DCFG_HI_CIPHER_HASH_SUPPORT
+CFLAGS_drv_cipher_intf.o  := $(V100_CIPHER_CFLAGS)
+CFLAGS_drv_cipher.o       := $(V100_CIPHER_CFLAGS)
+CFLAGS_hal_cipher.o       := $(V100_CIPHER_CFLAGS)
+CFLAGS_drv_cipher_sha1.o  := $(V100_CIPHER_CFLAGS)
+CFLAGS_drv_cipher_sha2.o  := $(V100_CIPHER_CFLAGS)
+CFLAGS_drv_hash_intf.o    := $(V100_CIPHER_CFLAGS)
+$(PREFIX)hi_cipher-objs := \
+	$(V100_CIPHER_DIR)/drv/drv_cipher_intf.o \
+	$(V100_CIPHER_DIR)/drv/cipher/drv_cipher.o \
+	$(V100_CIPHER_DIR)/drv/cipher/hal_cipher.o \
+	$(V100_CIPHER_DIR)/drv/hash/drv_cipher_sha1.o \
+	$(V100_CIPHER_DIR)/drv/hash/drv_cipher_sha2.o \
+	$(V100_CIPHER_DIR)/drv/hash/drv_hash_intf.o
+obj-m += $(PREFIX)hi_cipher.o
+
+# --- GPIO bit-banged I2C (vendor name gpioi2c.ko) ---
+$(PREFIX)gpioi2c-objs := gpio_i2c/hi3536v100/gpio_i2c.o
+obj-m += $(PREFIX)gpioi2c.o
+
+# --- TLV320AIC31 audio codec (vendor name tlv_320aic31.ko) ---
+# The SDK builds it against the kernel I2C driver (HI_I2C) unless
+# CONFIG_GPIO_I2C is set; the hi3536 kernel has the hisi_i2c adapter.
+CFLAGS_tlv320aic31.o := -DHI_I2C -DHI_XXXX -I$(src)/include/hi3536v100
+$(PREFIX)tlv_320aic31-objs := tlv320aic31/hi3536v100/tlv320aic31.o
+obj-m += $(PREFIX)tlv_320aic31.o
