@@ -1,0 +1,132 @@
+# hi3521dv100 SoC family build configuration (Hi3521DV100, Hi3520DV400)
+#
+# Cortex-A7 DVR SoC (analog capture through VIU, H.264/H.265 encode and
+# decode, VO/HDMI), kernel 3.18.20. Laid out as hi3536dv100.kbuild: what the
+# vendor SDK supplies as kernel source is mirrored verbatim from
+# Hi3521DV100_SDK_V2.0.4.0 (Hi3521D V100R001C02SPC040):
+#
+#   osal.tgz  osal/source/kernel   -> osal/hi3521dv100/          open_osal.ko
+#             osal/include         -> osal/hi3521dv100/include/
+#   drv.tgz   drv/sys_config       -> sys_config/hi3521dv100/    open_sys_config.ko
+#             drv/wtdg             -> wdt/hi3521dv100/           open_wdt.ko
+#             drv/hisi-irda        -> ir/hi3521dv100/            open_hi_ir.ko
+#             drv/cipher/{src,include} -> cipher/hi3521dv100/    open_hi_cipher.ko
+#   mpp.tgz   extdrv/tlv320aic31   -> tlv320aic31/hi3521dv100/   open_tlv_320aic31.ko
+#             include (+ mkp/)     -> include/hi3521dv100/       (headers only)
+#
+#   mpp.tgz   ko/*.ko (closed)     -> obj/hi3521dv100/<mod>.o     open_<mod>.ko
+#                                     + init/hi3521dv100/<mod>_init.c
+#
+# The SDK's drv.tgz also carries a stale Hi3536 tree (top-level cipher/,
+# wtdg/, ... and mpp_single/): only its drv/ directory is this die's.
+#
+# Hi3520DV400 is the same die with one CPU: the SDK builds one MPP set
+# (HIARCH=hi3521dv100, HICHIP=0x3521d100) for both, and so does this.
+#
+# The MPP modules have no source, only finished .ko files (vermagic
+# "3.18.20 SMP mod_unload ARMv7 p2v8"): base, sys, vdec, vfmw, jpegd, tde,
+# region, vgs, viu, vpss, vou, hifb, hdmi, rc, venc, chnl, vedu, h264e,
+# h265e, jpege, vda, ive and the audio set (aio, ai, ao, aenc, adec); this
+# SDK has no acodec module. scripts/ko2obj.sh turns each into a relinkable
+# object and the wrapper in init/ gives it entry points, as for
+# hi3536dv100. To regenerate the objects, from the SDK's mpp/ko:
+#
+#   for f in hi3521d_*.ko hi_base.ko hifb.ko; do
+#     m=${f%.ko}; m=${m#hi3521d_}; m=${m#hi_}
+#     scripts/ko2obj.sh arm-openipc-linux-musleabi-objcopy hi3521d \
+#       mpp/ko/$f kernel/obj/hi3521dv100/$m.o
+#   done
+#
+# hi3536dv100's vdec revision fix is not needed: this SDK's vdec has no
+# read of 0x12060024 (scripts/hi3536dv100-vdec-revfix.sh finds none of its
+# three sites).
+#
+# Not here, by design: libmpi and the other userspace libraries (closed,
+# shipped by firmware's hisilicon-osdrv-hi3521dv100), mpp/sample and
+# mpp/tools, the AD drivers under extdrv/ (nvp6134_ex), and the BSP under
+# osdrv/ (OpenIPC/linux hisilicon-hi3521dv100, the bootloader repos).
+#
+# The SDK's prebuilt hi_osal.ko and sys_config.ko are not relinked: both
+# have source, and OSAL has to come from it to match OpenIPC's kernel.
+
+D521_OSAL_DIR = osal/hi3521dv100
+
+ccflags-y += -I$(src)/$(D521_OSAL_DIR)
+ccflags-y += -I$(src)/$(D521_OSAL_DIR)/include
+ccflags-y += -I$(src)/$(D521_OSAL_DIR)/himedia
+ccflags-y += -DHICHIP=0x3521d100
+
+$(PREFIX)osal-objs := \
+	$(D521_OSAL_DIR)/osal_vmalloc.o \
+	$(D521_OSAL_DIR)/osal_addr.o \
+	$(D521_OSAL_DIR)/osal.o \
+	$(D521_OSAL_DIR)/osal_atomic.o \
+	$(D521_OSAL_DIR)/osal_barrier.o \
+	$(D521_OSAL_DIR)/osal_cache.o \
+	$(D521_OSAL_DIR)/osal_debug.o \
+	$(D521_OSAL_DIR)/osal_device.o \
+	$(D521_OSAL_DIR)/osal_interrupt.o \
+	$(D521_OSAL_DIR)/osal_math.o \
+	$(D521_OSAL_DIR)/osal_mutex.o \
+	$(D521_OSAL_DIR)/osal_proc.o \
+	$(D521_OSAL_DIR)/osal_schedule.o \
+	$(D521_OSAL_DIR)/osal_semaphore.o \
+	$(D521_OSAL_DIR)/osal_spinlock.o \
+	$(D521_OSAL_DIR)/osal_string.o \
+	$(D521_OSAL_DIR)/osal_task.o \
+	$(D521_OSAL_DIR)/osal_timer.o \
+	$(D521_OSAL_DIR)/osal_wait.o \
+	$(D521_OSAL_DIR)/osal_workqueue.o \
+	$(D521_OSAL_DIR)/osal_notifier.o \
+	$(D521_OSAL_DIR)/osal_platform.o \
+	$(D521_OSAL_DIR)/osal_fileops.o \
+	$(D521_OSAL_DIR)/himedia/base.o \
+	$(D521_OSAL_DIR)/himedia/himedia.o \
+	$(D521_OSAL_DIR)/mmz/media-mem.o \
+	$(D521_OSAL_DIR)/mmz/mmz-userdev.o \
+	$(D521_OSAL_DIR)/hiuser/cache-l1.o \
+	$(D521_OSAL_DIR)/hiuser/hi_user.o
+obj-m += $(PREFIX)osal.o
+
+# --- sys_config: pinctrl state (mode=demo|sck) and audio codec clock ---
+$(PREFIX)sys_config-objs := sys_config/hi3521dv100/sys_config.o
+obj-m += $(PREFIX)sys_config.o
+
+# --- Watchdog (vendor module name: wdt.ko) ---
+$(PREFIX)wdt-objs := wdt/hi3521dv100/hi_wdt.o
+obj-m += $(PREFIX)wdt.o
+
+# --- IR receiver (vendor module name: hi_ir.ko) ---
+$(PREFIX)hi_ir-objs := ir/hi3521dv100/hiir.o
+obj-m += $(PREFIX)hi_ir.o
+
+# --- Cipher engine (vendor module name: hi_cipher.ko) ---
+# Its include/ carries its own hi_type.h, which differs from the MPP one, so
+# the paths are given per object rather than added to ccflags-y. HI_XXXX is
+# what the SDK's Makefile.param passes for silicon (HI_FPGA is FPGA only).
+# hi_unf_cipher.c (userspace library) and test_cipher.c are mirrored but not
+# part of the module, as in the vendor Makefile.
+D521_CIPHER_DIR = cipher/hi3521dv100
+D521_CIPHER_CFLAGS := -I$(src)/$(D521_CIPHER_DIR) -I$(src)/$(D521_CIPHER_DIR)/include -DHI_XXXX
+CFLAGS_drv_cipher.o  := $(D521_CIPHER_CFLAGS)
+CFLAGS_hal_cipher.o  := $(D521_CIPHER_CFLAGS)
+CFLAGS_cipher_intf.o := $(D521_CIPHER_CFLAGS)
+$(PREFIX)hi_cipher-objs := \
+	$(D521_CIPHER_DIR)/drv_cipher.o \
+	$(D521_CIPHER_DIR)/hal_cipher.o \
+	$(D521_CIPHER_DIR)/cipher_intf.o
+obj-m += $(PREFIX)hi_cipher.o
+
+# --- TLV320AIC31 audio codec (vendor module name: tlv_320aic31.ko) ---
+# The SDK builds it against the kernel I2C driver (HI_I2C) unless
+# CONFIG_GPIO_I2C is set; the hi3521dv100 kernel has CONFIG_HI_I2C.
+CFLAGS_tlv320aic31.o := -DHI_I2C
+$(PREFIX)tlv_320aic31-objs := tlv320aic31/hi3521dv100/tlv320aic31.o
+obj-m += $(PREFIX)tlv_320aic31.o
+
+# --- MPP modules (closed, relinked from the SDK's .ko) ---
+D521_BLOBS := base sys vdec vfmw jpegd tde region vgs viu vpss vou hifb hdmi \
+	rc venc chnl vedu h264e h265e jpege vda ive aio ai ao aenc adec
+$(foreach b,$(D521_BLOBS),$(eval $(PREFIX)$(b)-objs := \
+	obj/hi3521dv100/$(b).o init/hi3521dv100/$(b)_init.o))
+obj-m += $(addprefix $(PREFIX),$(addsuffix .o,$(D521_BLOBS)))
