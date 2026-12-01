@@ -18,7 +18,7 @@
 #
 # The SDK splits its prebuilt modules into two sets that are not
 # interchangeable: V200 (xm72050200/72050210/72050300/72020300/76050100, and
-# the xm72010200 = GK7201V200 die the SDK predates) and V500 (xm72050500/
+# the xm72010200/xm72010300 = GK7201V200/V300 dies the SDK predates) and V500 (xm72050500/
 # 72050510/72050530/72050230/72020330). XM_SET picks one; the source modules
 # get the matching -Dxm7205x... so the SDK's own #if chip tests follow along.
 #
