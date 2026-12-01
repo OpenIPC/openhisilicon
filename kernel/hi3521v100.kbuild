@@ -1,0 +1,49 @@
+# hi3521v100 SoC family build configuration
+#
+# Hi3521 V100 ("godarm"): single Cortex-A9 16-channel hybrid DVR SoC,
+# kernel 3.0.8 (OpenIPC/linux hisilicon-hi3521v100, the Hi3520D SDK's
+# tree). The kernel sources of Hi3521_V100R001C01SPC081 ->
+# Hi3521_SDK_V1.0.8.1, package/drv.tgz:
+#
+#   drv/mmz, drv/hiuser: byte for byte the Hi3520D SDK V2.0.5.1 sources
+#   mirrored for hi3520dv200, so built from mmz/hi3520dv200 and
+#   hiuser/hi3520dv200 rather than copied again;
+#   drv/rtc        -> rtc/hi3521v100/  open_hi_rtc.ko
+#   drv/wtdg       -> built from wdt/hi3520dv200 (the fixed V2 driver)
+#   drv/hisi-irda  -> ir/hi3521v100/   open_hi_ir.ko
+#
+# The MPP modules (hi3521_base, sys, viu, vou, ...) have no source and stay
+# vendor blobs in hisilicon-osdrv-hi3521v100 (vermagic "3.0.8 mod_unload
+# ARMv7", which the OpenIPC kernel keeps).
+
+# --- MMZ module (media memory zone allocator) ---
+HI3521_MMZ_DIR = mmz/hi3520dv200
+$(PREFIX)mmz-objs := \
+	$(HI3521_MMZ_DIR)/media-mem.o \
+	$(HI3521_MMZ_DIR)/mmz-userdev.o \
+	$(HI3521_MMZ_DIR)/kcom.o
+ccflags-y += -I$(src)/$(HI3521_MMZ_DIR)
+obj-m += $(PREFIX)mmz.o
+
+# --- hiuser module (user-space MMZ buffer mmap interface) ---
+HI3521_HIUSER_DIR = hiuser/hi3520dv200
+$(PREFIX)hi_user-objs := \
+	$(HI3521_HIUSER_DIR)/hi_user.o \
+	$(HI3521_HIUSER_DIR)/cache-l1.o
+obj-m += $(PREFIX)hi_user.o
+
+# --- RTC module ---
+$(PREFIX)hi_rtc-objs := rtc/hi3521v100/hi_rtc.o
+obj-m += $(PREFIX)hi_rtc.o
+
+# --- IR receiver module (vendor names the ko hi_ir.ko) ---
+$(PREFIX)hi_ir-objs := ir/hi3521v100/hiir.o
+obj-m += $(PREFIX)hi_ir.o
+
+# --- Watchdog module ---
+# The SP805 at 0x20040000 with its clock gate at 0x20050000, as on the
+# Hi3520D: the SDK's wtdg is the vendor driver the V2 copies started from,
+# so this builds the tree's fixed V2 driver (wdt/hi3520dv200, #302) instead.
+$(PREFIX)wdt-objs := wdt/hi3520dv200/hi_wdt.o
+ccflags-y += -I$(src)/wdt/hi3520dv200
+obj-m += $(PREFIX)wdt.o

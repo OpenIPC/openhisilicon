@@ -1,0 +1,46 @@
+# hi3535 SoC family build configuration
+#
+# Hi3535: dual Cortex-A9 NVR SoC (decode + VO/HDMI/VGA, JPEG and H.264
+# encode, no ISP), kernel 3.4.35 (OpenIPC/linux hisilicon-hi3535). The
+# kernel sources the vendor SDK supplies are mirrored verbatim from
+# Hi3535_V100R001C02SPC030 -> Hi3535_SDK_V2.0.3.0, package/drv.tgz, laid
+# out as for hi3520dv200:
+#
+#   drv/mmz        -> mmz/hi3535/     open_mmz.ko      (installed as mmz.ko)
+#   drv/hiuser     -> hiuser/hi3535/  open_hi_user.ko  (installed as hiuser.ko)
+#   drv/rtc        -> rtc/hi3535/     open_hi_rtc.ko
+#   drv/wtdg       -> built from wdt/hi3520dv200 (the fixed V2 driver)
+#   drv/hisi-irda  -> ir/hi3535/      open_hi_ir.ko
+#
+# The MPP modules (base, sys, vou, vdec, hifb, hdmi, ...) have no source in
+# this SDK and stay vendor blobs in hisilicon-osdrv-hi3535; their vermagic
+# is "3.4.35_hi3535 SMP mod_unload ARMv7 p2v8", which the OpenIPC kernel
+# keeps (CONFIG_LOCALVERSION="_hi3535", SMP, ARM_PATCH_PHYS_VIRT).
+
+# --- MMZ module (media memory zone allocator) ---
+HI3535_MMZ_DIR = mmz/hi3535
+$(PREFIX)mmz-objs := \
+	$(HI3535_MMZ_DIR)/media-mem.o \
+	$(HI3535_MMZ_DIR)/mmz-userdev.o
+ccflags-y += -I$(src)/$(HI3535_MMZ_DIR)
+obj-m += $(PREFIX)mmz.o
+
+# --- hiuser module (user-space MMZ buffer mmap interface) ---
+$(PREFIX)hi_user-objs := hiuser/hi3535/hi_user.o
+obj-m += $(PREFIX)hi_user.o
+
+# --- RTC module ---
+$(PREFIX)hi_rtc-objs := rtc/hi3535/hi_rtc.o
+obj-m += $(PREFIX)hi_rtc.o
+
+# --- IR receiver module (vendor names the ko hi_ir.ko) ---
+$(PREFIX)hi_ir-objs := ir/hi3535/hiir.o
+obj-m += $(PREFIX)hi_ir.o
+
+# --- Watchdog module ---
+# The SP805 at 0x20040000 with its clock gate at 0x20050000, as on the
+# Hi3520D: the SDK's wtdg is the vendor driver the V2 copies started from,
+# so this builds the tree's fixed V2 driver (wdt/hi3520dv200, #302) instead.
+$(PREFIX)wdt-objs := wdt/hi3520dv200/hi_wdt.o
+ccflags-y += -I$(src)/wdt/hi3520dv200
+obj-m += $(PREFIX)wdt.o

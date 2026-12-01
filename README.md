@@ -22,6 +22,8 @@ Replaces the proprietary SDK that HiSilicon ships to camera manufacturers. Used 
 | DVR | hi3521dv100 | hi3521dv100, hi3520dv400 | Cortex-A7 | `hi3521dv100` |
 | DVR/NVR | hi3521a | hi3521a, hi3520dv300 | Cortex-A7 | `hi3521a` |
 | NVR | hi3536v100 | hi3536 (V100, 0x35360100) | 4× Cortex-A17 + Cortex-A7 | `hi3536v100` (kernel modules only) |
+| NVR | hi3535 | hi3535 | 2× Cortex-A9 | `hi3535` |
+| DVR | hi3521v100 | hi3521, hi3520a | Cortex-A9 | `hi3521v100` |
 | V5 | hi3516cv610 | hi3516cv610, hi3516cv608 | Cortex-A7 | `hi3516cv6xx` |
 | V5 | hi3519dv500 | hi3519dv500, hi3516dv500 | Cortex-A55 (aarch64) | `hi3519dv500` |
 
@@ -122,6 +124,8 @@ No `#ifdef` soup in driver code — the compat header handles everything. This i
 │   ├── hi3536dv100.kbuild       NVR build config (OSAL + drivers from source, MPP .ko relinked)
 │   ├── hi3521dv100.kbuild       DVR build config (OSAL + drivers from source, MPP .ko relinked)
 │   ├── hi3536v100.kbuild        Hi3536 V100 NVR build config (drivers from source; MPP .ko stay in firmware)
+│   ├── hi3535.kbuild            NVR build config (drv/ from source, MPP .ko stay vendor blobs)
+│   ├── hi3521v100.kbuild        DVR build config (drv/ from source, MPP .ko stay vendor blobs)
 │   ├── Kbuild                   Main entry — dispatches by CHIPARCH
 │   ├── compat/                  Kernel version compatibility (3.0 – 7.0)
 │   ├── obj/<chiparch>/          Pre-built vendor .o blobs
