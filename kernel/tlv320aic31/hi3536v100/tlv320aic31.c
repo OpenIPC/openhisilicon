@@ -119,18 +119,16 @@ int tlv320aic31_read(unsigned char chip_addr,unsigned char reg_addr)
 #ifdef HI_GPIO_I2C
     return gpio_i2c_read(chip_addr,reg_addr);
 #else
-    int ret_data = 0xFF;
-	int ret;
-	struct i2c_client *client = tlv_client;
-    unsigned char buf[2];
+    /*
+     * OpenIPC: send the register address, then read it back (an SMBus read
+     * byte). The SDK only received, so it read whatever register the
+     * codec pointed at: after the write of 0xaa to register 2 that is
+     * register 3, and init's check failed on every board.
+     */
+    int ret;
 
-    buf[0] = reg_addr;
-	ret = i2c_master_recv(client, buf, 1);
-    if (ret >= 0)
-    {
-        ret_data = buf[0];
-    }
-	return ret_data;
+    ret = i2c_smbus_read_byte_data(tlv_client, reg_addr);
+    return ret < 0 ? 0xFF : ret;
 #endif	
 }
 
