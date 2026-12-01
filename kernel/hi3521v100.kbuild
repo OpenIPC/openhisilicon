@@ -9,7 +9,7 @@
 #   mirrored for hi3520dv200, so built from mmz/hi3520dv200 and
 #   hiuser/hi3520dv200 rather than copied again;
 #   drv/rtc        -> rtc/hi3521v100/  open_hi_rtc.ko
-#   drv/wtdg       -> wdt/hi3521v100/  open_wdt.ko
+#   drv/wtdg       -> built from wdt/hi3520dv200 (the fixed V2 driver)
 #   drv/hisi-irda  -> ir/hi3521v100/   open_hi_ir.ko
 #
 # The MPP modules (hi3521_base, sys, viu, vou, ...) have no source and stay
@@ -41,6 +41,9 @@ $(PREFIX)hi_ir-objs := ir/hi3521v100/hiir.o
 obj-m += $(PREFIX)hi_ir.o
 
 # --- Watchdog module ---
-$(PREFIX)wdt-objs := wdt/hi3521v100/hi_wdt.o
-ccflags-y += -I$(src)/wdt/hi3521v100
+# The SP805 at 0x20040000 with its clock gate at 0x20050000, as on the
+# Hi3520D: the SDK's wtdg is the vendor driver the V2 copies started from,
+# so this builds the tree's fixed V2 driver (wdt/hi3520dv200, #302) instead.
+$(PREFIX)wdt-objs := wdt/hi3520dv200/hi_wdt.o
+ccflags-y += -I$(src)/wdt/hi3520dv200
 obj-m += $(PREFIX)wdt.o
