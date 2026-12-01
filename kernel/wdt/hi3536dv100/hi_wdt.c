@@ -276,6 +276,14 @@ static int hidog_open(struct inode *inode, struct file *file)
 {
     int ret = 0;
 
+    /*
+     * Only a privileged process may hold the watchdog: whoever opens it can
+     * stop the timer through WDIOC_SETOPTIONS. Checked before taking the busy
+     * bit so a refused open does not leave the device marked as in use.
+     */
+    if (!capable(CAP_SYS_RAWIO) || !capable(CAP_SYS_ADMIN))
+        return -EPERM;
+
     if (test_and_set_bit(0, &driver_open))
         return -EBUSY;
     /*
