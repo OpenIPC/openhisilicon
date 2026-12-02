@@ -614,6 +614,11 @@ long nvp6124_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			break;
 
 		case IOC_VDEC_INIT_MOTION:
+#ifdef NVP6124_NO_HI3521A_VIU
+			/* OpenIPC: hi3520_init_blank_data() writes the Hi3521A's
+			 * VIU at 0x10100000, which this die does not have there */
+			return -ENOTSUPP;
+#endif
 			down(&nvp6124_lock);
 			nvp6124_motion_init();
 			hi3520_init_blank_data(0);

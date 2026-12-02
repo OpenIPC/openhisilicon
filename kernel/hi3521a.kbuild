@@ -67,9 +67,11 @@
 #     Hi3531A hiwdt.ko does;
 #   - hi_rtc: the SPI RTC at 0x120b0000, IRQ 37, as its hi_rtc.ko;
 #   - hi_ir: 0x12140000, IRQ 41, as its hi_ir.ko;
-#   - nvp6124, tp2823, tlv_320aic31: only the kernel's I2C adapter 0 (the
-#     nvp6124 VIU poke in motion.c, at the Hi3521A's VIU address, is never
-#     called).
+#   - nvp6124, tp2823, tlv_320aic31: only the kernel's I2C adapter 0. The
+#     one exception is nvp6124's IOC_VDEC_INIT_MOTION, whose
+#     hi3520_init_blank_data() (motion.c) writes the Hi3521A's VIU at
+#     0x10100000: on hi3531a that ioctl returns -ENOTSUPP
+#     (NVP6124_NO_HI3521A_VIU) and touches nothing.
 # Not for hi3531a: hi_cipher (its clock gate, CRG 0x12040060, is the
 # Hi3521A's; the Hi3531A's CRG is laid out differently) and the relinked MPP
 # modules, which are the Hi3521A SDK's binaries for that die.
@@ -142,6 +144,9 @@ endif
 
 # --- Analog HD video decoders (vendor names: nvp6124.ko, tp2823.ko) ---
 # Both talk to the kernel's I2C adapter (the SDK kernel's i2c-hisilicon).
+ifeq ($(HI3521A_DIE),hi3531a)
+CFLAGS_nvp6124_drv.o := -DNVP6124_NO_HI3521A_VIU
+endif
 $(PREFIX)nvp6124-objs := \
 	nvp6124/hi3521a/nvp6124_drv.o \
 	nvp6124/hi3521a/coax_protocol.o \
