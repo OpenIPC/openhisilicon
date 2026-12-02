@@ -54,6 +54,34 @@
 #   - the kernel, U-Boot and host tools under osdrv/: those belong to
 #     OpenIPC/linux and the bootloader repos.
 
+# The die. hi3521a (the default) is the Hi3521A and Hi3520DV300. hi3531a is
+# the Hi3531A, the dual Cortex-A9 sibling OpenIPC builds on the same
+# hisilicon-hi3521a kernel (mach-hi3531a, SMP, PL310 L2): there is no Hi3531A
+# SDK here, so it gets only the drivers above whose source fits it, checked
+# against the Hi3531A modules XiongMai ships with its 3.10.0 SMP kernel
+# (AHB7016T-MH-V2) and against mach-hi3531a:
+#   - mmz, hi_media, hiuser: no SoC registers; mmz's outer_flush_range/
+#     outer_inv_range paths (CONFIG_CACHE_L2X0) are what the A9's PL310 needs,
+#     and HICHIP is the die's SC_SYSID, 0x3531a100;
+#   - wdt: WDT 0x12070000 and the SC_CTRL bit 23 it clears, as the vendor's
+#     Hi3531A hiwdt.ko does;
+#   - hi_rtc: the SPI RTC at 0x120b0000, IRQ 37, as its hi_rtc.ko;
+#   - hi_ir: 0x12140000, IRQ 41, as its hi_ir.ko;
+#   - nvp6124, tp2823, tlv_320aic31: only the kernel's I2C adapter 0 (the
+#     nvp6124 VIU poke in motion.c, at the Hi3521A's VIU address, is never
+#     called).
+# Not for hi3531a: hi_cipher (its clock gate, CRG 0x12040060, is the
+# Hi3521A's; the Hi3531A's CRG is laid out differently) and the relinked MPP
+# modules, which are the Hi3521A SDK's binaries for that die.
+HI3521A_DIE ?= hi3521a
+ifeq ($(HI3521A_DIE),hi3521a)
+A521_HICHIP := 0x3521a100
+else ifeq ($(HI3521A_DIE),hi3531a)
+A521_HICHIP := 0x3531a100
+else
+$(error HI3521A_DIE must be 'hi3521a' or 'hi3531a', got '$(HI3521A_DIE)')
+endif
+
 A521_INC = include/hi3521a
 
 ccflags-y += -I$(src)/$(A521_INC)
@@ -61,7 +89,7 @@ ccflags-y += -I$(src)/$(A521_INC)/mkp
 
 # --- Media memory zone allocator (vendor module name: mmz.ko) ---
 A521_MMZ_DIR = mmz/hi3521a
-CFLAGS_media-mem.o := -DHICHIP=0x3521a100
+CFLAGS_media-mem.o := -DHICHIP=$(A521_HICHIP)
 $(PREFIX)mmz-objs := \
 	$(A521_MMZ_DIR)/media-mem.o \
 	$(A521_MMZ_DIR)/mmz-userdev.o
@@ -93,6 +121,7 @@ obj-m += $(PREFIX)hi_rtc.o
 $(PREFIX)hi_ir-objs := ir/hi3521a/hiir.o
 obj-m += $(PREFIX)hi_ir.o
 
+ifeq ($(HI3521A_DIE),hi3521a)
 # --- Cipher engine (vendor module name: hi_cipher.ko) ---
 # Its include/ carries its own hi_type.h, which differs from the MPP one, so
 # the paths are given per object rather than added to ccflags-y.
@@ -109,6 +138,7 @@ $(PREFIX)hi_cipher-objs := \
 	$(A521_CIPHER_DIR)/hal_cipher.o \
 	$(A521_CIPHER_DIR)/cipher_intf.o
 obj-m += $(PREFIX)hi_cipher.o
+endif
 
 # --- Analog HD video decoders (vendor names: nvp6124.ko, tp2823.ko) ---
 # Both talk to the kernel's I2C adapter (the SDK kernel's i2c-hisilicon).
@@ -130,9 +160,11 @@ CFLAGS_tlv320aic31.o := -DHI_I2C
 $(PREFIX)tlv_320aic31-objs := tlv320aic31/hi3521a/tlv320aic31.o
 obj-m += $(PREFIX)tlv_320aic31.o
 
+ifeq ($(HI3521A_DIE),hi3521a)
 # --- MPP modules (closed, relinked from the SDK's .ko) ---
 A521_BLOBS := base sys vdec vfmw jpegd tde region vgs viu vpss vou hifb hdmi \
 	rc venc chnl h264e jpege vda ive aio ai ao aenc adec
 $(foreach b,$(A521_BLOBS),$(eval $(PREFIX)$(b)-objs := \
 	obj/hi3521a/$(b).o init/hi3521a/$(b)_init.o))
 obj-m += $(addprefix $(PREFIX),$(addsuffix .o,$(A521_BLOBS)))
+endif
