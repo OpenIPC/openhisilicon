@@ -75,6 +75,9 @@ BUS_TYPE parse_sensor_bus_type(const char *name)
 	    (0 == strncmp("sc3235", name, len)) ||
 	    (0 == strncmp("os05a", name, len)) ||
 	    (0 == strncmp("soi_f37", name, len)) ||
+	    (0 == strncmp("jxf37", name, len)) ||
+	    (0 == strncmp("soi_f23", name, len)) ||
+	    (0 == strncmp("jxf23", name, len)) ||
 	    (0 == strncmp("imx307_2l", name, len)) ||
 	    (0 == strncmp("imx327_2l", name, len)) ||
 	    (0 == strncmp("sc500ai", name, len)) ||
@@ -97,10 +100,15 @@ BUS_TYPE parse_sensor_bus_type(const char *name)
 /*
 0x0: 74.25MHz; 0x1: 72MHz;0x2: 54MHz;0x3: 24MHz;
 0x4: 37.125MHz;0x5: 36MHz;0x6: 27MHz;0x7: 12MHz;
+
+SOI sensors are matched under both the SDK name (soi_f37) and the name
+OpenIPC's load_hisilicon passes from ipcinfo (jxf37). Only the Sony
+sensors take 37.125MHz, and they are all listed by name; most of the rest
+take 27MHz, so a name not listed here falls back to 27MHz.
 */
 int parse_sensor_clock(const char *name)
 {
-	int clock = 0x4;
+	int clock = 0x6;
 	unsigned int len;
 
 	len = SENSOR_NAME_LEN;
@@ -108,11 +116,14 @@ int parse_sensor_clock(const char *name)
 	if ((0 == strncmp("imx327", name, len)) ||
 	    (0 == strncmp("imx307", name, len)) ||
 	    (0 == strncmp("imx335", name, len)) ||
+	    (0 == strncmp("imx290", name, len)) ||
 	    (0 == strncmp("imx307_2l", name, len)) ||
-	    (0 == strncmp("imx327_2l", name, len))) {
+	    (0 == strncmp("imx327_2l", name, len)) ||
+	    (0 == strncmp("imx335_2l", name, len))) {
 		clock = 0x4;
 	} else if ((strncmp("sc4236", name, len) == 0) ||
 		   (strncmp("soi_f37", name, len) == 0) ||
+		   (strncmp("jxf37", name, len) == 0) ||
 		   (strncmp("sp2308", name, len) == 0) ||
 		   (strncmp("os05a", name, len) == 0)) {
 		clock = 0x3;
@@ -121,10 +132,12 @@ int parse_sensor_clock(const char *name)
 		   (strncmp("gc2053", name, len) == 0) ||
 		   (strncmp("gc4653_2l", name, len) == 0) ||
 		   (strncmp("sc3235", name, len) == 0) ||
+		   (strncmp("soi_f23", name, len) == 0) ||
+		   (strncmp("jxf23", name, len) == 0) ||
 		   (strncmp("sc500ai", name, len) == 0) ||
 		   (strncmp("sc401ai", name, len) == 0) ||
 		   /* Both init tables are the vendor's 27 MHz-input ones. Left to
-		    * the 37.125 MHz default, sc223a ran 1.375x fast: 41.25 Hz
+		    * the old 37.125 MHz default, sc223a ran 1.375x fast: 41.25 Hz
 		    * at fps 30, which VENC then dropped down unevenly
 		    * (OpenIPC/firmware#2964). */
 		   (strncmp("sc223a", name, len) == 0) ||
@@ -171,7 +184,8 @@ int clkcfg(const char *s, int cmos_yuv_flag, const char *sensor)
 		SYS_WRITEL(reg_crg_base + 0x00A0, 0x0);
 		if ((strncmp("imx335", sensor, SENSOR_NAME_LEN) == 0) ||
 		    (strncmp("os05a", sensor, SENSOR_NAME_LEN) == 0) ||
-		    (strncmp("soi_f37", sensor, SENSOR_NAME_LEN) == 0)) {
+		    (strncmp("soi_f37", sensor, SENSOR_NAME_LEN) == 0) ||
+		    (strncmp("jxf37", sensor, SENSOR_NAME_LEN) == 0)) {
 			SYS_WRITEL(reg_crg_base + 0x00F4, 0x00000000);
 		} else {
 			SYS_WRITEL(reg_crg_base + 0x00F4, 0x00110000);
