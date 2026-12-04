@@ -108,6 +108,7 @@ BUS_TYPE parse_sensor_bus_type(const char *name)
         || (0 == strncmp("sc530ai", name, len))
         || (0 == strncmp("f37", name, len))
         || (0 == strncmp("jxf37", name, len))
+        || (0 == strncmp("jxf23", name, len))
         || (0 == strncmp("q03", name, len))
         || (0 == strncmp("k03", name, len))
         || (0 == strncmp("k04", name, len))
@@ -135,10 +136,13 @@ BUS_TYPE parse_sensor_bus_type(const char *name)
 /*
 0x0: 74.25MHz; 0x1: 72MHz;0x2: 54MHz;0x3: 24MHz;
 0x4: 37.125MHz;0x5: 36MHz;0x6: 27MHz;0x7: 12MHz;
+
+Only the Sony sensors take 37.125MHz, and they are all listed by name;
+most of the rest take 27MHz, so a name not listed here falls back to 27MHz.
 */
 int parse_sensor_clock(const char *name)
 {
-    int clock = 0x4;
+    int clock = 0x6;
     unsigned int len;
 
     len = SENSOR_NAME_LEN;
@@ -148,6 +152,8 @@ int parse_sensor_clock(const char *name)
          || (0 == strncmp("imx335", name, len))
          || (0 == strncmp("imx307_2l", name, len))
          || (0 == strncmp("imx327_2l", name, len))
+         || (0 == strncmp("imx290", name, len))
+         || (0 == strncmp("imx335_2l", name, len))
          )
     {
         clock = 0x4;
@@ -198,7 +204,8 @@ int parse_sensor_clock(const char *name)
         || (strncmp("gc2093", name, len)  == 0)
         || (strncmp("gc2083", name, len)  == 0)
         || (strncmp("mis2008", name, len) == 0)
-        || (strncmp("mis2009", name, len) == 0))
+        || (strncmp("mis2009", name, len) == 0)
+        || (strncmp("jxf23", name, len) == 0))
     {
         clock = 0x6;
     }
