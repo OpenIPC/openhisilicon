@@ -20,6 +20,7 @@ Replaces the proprietary SDK that HiSilicon ships to camera manufacturers. Used 
 | Goke/XMedia Lotus | gk7206v100 | gk7206v10, gk7206v10b, gk7206v11, gk7206v11a, gk7206v11at, gk7206v12a | 2× Cortex-A7 + RISC-V MCU | `gk7206v100` |
 | NVR | hi3536dv100 | hi3536dv100 | Cortex-A7 | `hi3536dv100` |
 | DVR | hi3521dv100 | hi3521dv100, hi3520dv400 | Cortex-A7 | `hi3521dv100` |
+| NVR | hi3536cv100 | hi3536cv100 | Cortex-A7 | `hi3536cv100` |
 | DVR/NVR | hi3521a | hi3521a, hi3520dv300 | Cortex-A7 | `hi3521a` |
 | NVR | hi3536v100 | hi3536 (V100, 0x35360100) | 4× Cortex-A17 + Cortex-A7 | `hi3536v100` (kernel modules only) |
 | NVR | hi3535 | hi3535 | 2× Cortex-A9 | `hi3535` |
@@ -123,6 +124,7 @@ No `#ifdef` soup in driver code — the compat header handles everything. This i
 │   ├── hi3521a.kbuild           DVR/NVR build config (mmz/hi_media + drivers from source, MPP .ko relinked)
 │   ├── hi3536dv100.kbuild       NVR build config (OSAL + drivers from source, MPP .ko relinked)
 │   ├── hi3521dv100.kbuild       DVR build config (OSAL + drivers from source, MPP .ko relinked)
+│   ├── hi3536cv100.kbuild       NVR build config (OSAL + drivers from source, MPP .ko relinked)
 │   ├── hi3536v100.kbuild        Hi3536 V100 NVR build config (drivers from source; MPP .ko stay in firmware)
 │   ├── hi3535.kbuild            NVR build config (drv/ from source, MPP .ko stay vendor blobs)
 │   ├── hi3521v100.kbuild        DVR build config (drv/ from source, MPP .ko stay vendor blobs)
