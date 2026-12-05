@@ -462,30 +462,41 @@ HI_U32 cmos_get_sns_regs_info(ISP_SNS_REGS_INFO_S *pstSnsRegsInfo)
 
         g_stSnsRegsInfo.astI2cData[0].u8DelayFrmNum = 1;
         g_stSnsRegsInfo.astI2cData[0].u32RegAddr = GC2053_EXPTIME_ADDR_L;
+        g_stSnsRegsInfo.astI2cData[0].u32Data = 0x60;
         g_stSnsRegsInfo.astI2cData[1].u8DelayFrmNum = 1;
         g_stSnsRegsInfo.astI2cData[1].u32RegAddr = GC2053_EXPTIME_ADDR_H;
+        g_stSnsRegsInfo.astI2cData[1].u32Data = 0x04;
 
         g_stSnsRegsInfo.astI2cData[2].u8DelayFrmNum = 1;
         g_stSnsRegsInfo.astI2cData[2].u32RegAddr = GC2053_AGAIN_ADDR_H;
+        g_stSnsRegsInfo.astI2cData[2].u32Data = 0x00;
         g_stSnsRegsInfo.astI2cData[3].u8DelayFrmNum = 1;
         g_stSnsRegsInfo.astI2cData[3].u32RegAddr = GC2053_AGAIN_ADDR_L;
+        g_stSnsRegsInfo.astI2cData[3].u32Data = 0x00;
 
         g_stSnsRegsInfo.astI2cData[4].u8DelayFrmNum = 1;
         g_stSnsRegsInfo.astI2cData[4].u32RegAddr = GC2053_DGAIN_ADDR_L;
+        g_stSnsRegsInfo.astI2cData[4].u32Data = 0x01;
         g_stSnsRegsInfo.astI2cData[5].u8DelayFrmNum = 1;
         g_stSnsRegsInfo.astI2cData[5].u32RegAddr = GC2053_DGAIN_ADDR_H;
+        g_stSnsRegsInfo.astI2cData[5].u32Data = 0x00;
 
         g_stSnsRegsInfo.astI2cData[6].u8DelayFrmNum = 1;
         g_stSnsRegsInfo.astI2cData[6].u32RegAddr = GC2053_AUTO_PREGAIN_ADDR_H;
+        g_stSnsRegsInfo.astI2cData[6].u32Data = 0x01;
         g_stSnsRegsInfo.astI2cData[7].u8DelayFrmNum = 1;
         g_stSnsRegsInfo.astI2cData[7].u32RegAddr = GC2053_AUTO_PREGAIN_ADDR_L;
+        g_stSnsRegsInfo.astI2cData[7].u32Data = 0x00;
 
         g_stSnsRegsInfo.astI2cData[8].u8DelayFrmNum = 0;
         g_stSnsRegsInfo.astI2cData[8].u32RegAddr = GC2053_STATUS_ADDR;
+        g_stSnsRegsInfo.astI2cData[8].u32Data = 0x00;
         g_stSnsRegsInfo.astI2cData[9].u8DelayFrmNum = 0;
         g_stSnsRegsInfo.astI2cData[9].u32RegAddr = GC2053_VMAX_ADDR_L;
+        g_stSnsRegsInfo.astI2cData[9].u32Data = GC2053_VMAX_1080P30_LINEAR & 0xFF;
         g_stSnsRegsInfo.astI2cData[10].u8DelayFrmNum = 0;
         g_stSnsRegsInfo.astI2cData[10].u32RegAddr = GC2053_VMAX_ADDR_H;
+        g_stSnsRegsInfo.astI2cData[10].u32Data = (GC2053_VMAX_1080P30_LINEAR >> 8) & 0xFF;
 
         bInit = HI_TRUE;
     } else {

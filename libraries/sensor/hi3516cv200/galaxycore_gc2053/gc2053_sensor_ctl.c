@@ -71,8 +71,12 @@ int sensor_read_register(int addr)
     if (ret < 0) {
         return -1;
     }
+    ret = write(g_fd, buf, 1);
+    if (ret != 1) {
+        return -1;
+    }
     ret = read(g_fd, buf, 1);
-    if (ret < 0) {
+    if (ret != 1) {
         return -1;
     }
     return buf[0];
@@ -85,7 +89,7 @@ int sensor_write_register(int addr, int data)
     char buf[8];
 
     if (g_fd < 0) {
-        return 0;
+        return -1;
     }
 
     buf[idx++] = addr & 0xFF;
@@ -113,7 +117,7 @@ int sensor_write_register(int addr, int data)
     }
 
     ret = write(g_fd, buf, idx);
-    if (ret < 0) {
+    if (ret != idx) {
         printf("I2C_WRITE error!\n");
         return -1;
     }
@@ -273,7 +277,11 @@ void sensor_linear_1080p30_init(void)
     size_t i;
 
     for (i = 0; i < sizeof(init_seq) / sizeof(init_seq[0]); i++) {
-        sensor_write_register(init_seq[i].reg, init_seq[i].val);
+        if (sensor_write_register(init_seq[i].reg, init_seq[i].val) < 0) {
+            printf("=== Galaxycore GC2053 MIPI 1080p T2 init failed at reg 0x%02x! ===\n",
+                   init_seq[i].reg);
+            return;
+        }
     }
 
     printf("=== Galaxycore GC2053 MIPI 1080p T2 init success! ===\n");
