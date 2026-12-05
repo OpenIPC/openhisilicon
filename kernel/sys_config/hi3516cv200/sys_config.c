@@ -619,6 +619,16 @@ static void insert_sns(void)
 
 		sys_write_reg(0x2003002c, 0xc4001);			// sensor unreset, clk 24MHz, VI 99MHz
 	}
+    else if (!strcmp(sensor, "gc2053_mipi") || !strcmp(sensor, "gc2053"))
+	{
+		// MIPI variant — GC2053 wired to CSI-2 (2-lane RAW10),
+		// uses gc2053_mipi_1080p.ini; parallel VI pads stay unmuxed for MIPI PHY
+		sys_write_reg(0x200f0040, 0x2);    			// I2C0_SCL
+		sys_write_reg(0x200f0044, 0x2);    			// I2C0_SDA
+
+		sys_write_reg(0x2003002c, 0xc4005);			// sensor unreset, clk 24MHz, VI 148.5MHz
+		sys_write_reg(0x20030104, 0x1);    			// VPSS 148.5MHz
+	}
     else if (!strcmp(sensor, "ov2710_dc"))
 	{
 		// DVP/parallel variant — uses libsns_ov2710_dc.so via ov2710_dc_1080p.ini
