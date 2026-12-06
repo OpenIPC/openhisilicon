@@ -276,7 +276,7 @@ sensor driver found online came from — see
 | | JXF22 | | x | | x | | | | |
 | | JXF23 | | x | | | | | | |
 | | JXF37 | | | | | | | x | |
-| **GalaxyCore** | GC2053 | | | | | | x | x | |
+| **GalaxyCore** | GC2053 | | x | | | | x | x | |
 | | GC2063 | | | | | | | | x |
 | | GC2083 | | | | | | | | x |
 | | GC4023 | | | | | | | | x |
