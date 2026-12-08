@@ -8,6 +8,7 @@
 #include <linux/delay.h>
 #include <linux/proc_fs.h>
 #include <linux/workqueue.h>
+#include <linux/mutex.h>
 
 #include <asm/uaccess.h>
 #include <asm/system.h>
@@ -40,6 +41,8 @@ MODULE_PARM_DESC(sda, "SDA bit in the bank (0-7)");
 #define GPIO_BANK_BASE(b)   (0x12150000 + (b) * 0x10000)
 static void __iomem *gpio_regs;
 static unsigned char SCL, SDA;
+/* One transaction at a time from /dev/gpioi2c, a masked write included. */
+static DEFINE_MUTEX(gpioi2c_ioctl_lock);
 /* PL061 data: the address bits [9:2] mask the bits a write touches */
 #define GPIO_I2C_SCL_REG    (gpio_regs + (SCL << 2))
 #define GPIO_I2C_SDA_REG    (gpio_regs + (SDA << 2))
@@ -385,6 +388,10 @@ unsigned int gpio_i2c2_read(unsigned char devaddress, unsigned short address, in
     unsigned char rxdata;
 	unsigned int  ret = 0x00;
     int i;
+
+	/* the value holds four bytes */
+	if (num_bytes < 1 || num_bytes > 4)
+		return 0;
 	
 #if 1
 	for (i=0; i<num_bytes; i++) {
@@ -441,6 +448,10 @@ EXPORT_SYMBOL(gpio_i2c2_write);
 void gpio_i2c2_write(unsigned char devaddress, unsigned short address, unsigned int data, int num_bytes)
 {
 	int i;
+
+	/* the value holds four bytes */
+	if (num_bytes < 1 || num_bytes > 4)
+		return;
 	
 	//	printk("wr: %x %x %x %x\n", devaddress, address, data, num_bytes);
 #if 1
@@ -488,10 +499,12 @@ void RegMaskWrite(unsigned char chip_addr, unsigned short addr, int lo_bit, int 
 	value = gpio_i2c2_read(chip_addr, addr, num_bytes);
 
 	for (i=lo_bit; i<=hi_bit; i++) {
-		value &= ~(1<<i);
+		value &= ~(1u<<i);
 	}
 	
-	value |= (data << lo_bit);
+	/* only the field: the data's bits past hi_bit are not written */
+	value |= ((unsigned int)data << lo_bit) &
+		 (0xffffffffu >> (31 - hi_bit) & (0xffffffffu << lo_bit));
 
 	gpio_i2c2_write(chip_addr, addr, value, num_bytes);
 }
@@ -514,71 +527,72 @@ void gpio_i2c2_write_1bytesubaddr(unsigned char devaddress, unsigned char addres
 }
 
 
+/*
+ * The commands and their layout are the SDK's (gpio_i2c.h). The caller's
+ * buffer is copied in and out; a bad one is -EFAULT, a masked write whose
+ * bits are not 0 <= lobit <= hibit <= 31 is -EINVAL.
+ */
+static long gpioi2c_ioctl_locked(unsigned int cmd, void __user *argp)
+{
+	unsigned int val;
+	unsigned char device_addr;
+	int reg_val, reg_addr;
+	cx25838_regs_data val1;
+
+	switch (cmd) {
+	case GPIO_I2C_READ_BYTE:
+		if (copy_from_user(&val, argp, sizeof(val)))
+			return -EFAULT;
+		device_addr = (val & 0xff000000) >> 24;
+		reg_addr = (val & 0xff0000) >> 16;
+		reg_val = gpio_i2c_read(device_addr, reg_addr);
+		val = (val & 0xffff0000) | reg_val;
+		if (copy_to_user(argp, &val, sizeof(val)))
+			return -EFAULT;
+		break;
+
+	case GPIO_I2C_WRITE_BYTE:
+		if (copy_from_user(&val, argp, sizeof(val)))
+			return -EFAULT;
+		device_addr = (val & 0xff000000) >> 24;
+		reg_addr = (val & 0xff0000) >> 16;
+		reg_val = val & 0xffff;
+		gpio_i2c_write(device_addr, reg_addr, reg_val);
+		break;
+
+	case GPIO_I2C_READ_DWORD:
+		if (copy_from_user(&val, argp, sizeof(val)))
+			return -EFAULT;
+		device_addr = (val & 0xff000000) >> 24;
+		reg_addr = (val & 0xffff00) >> 8;
+		val = gpio_i2c2_read(device_addr, reg_addr, 4);
+		if (copy_to_user(argp, &val, sizeof(val)))
+			return -EFAULT;
+		break;
+
+	case GPIO_I2C_WRITE_DWORD:
+		if (copy_from_user(&val1, argp, sizeof(val1)))
+			return -EFAULT;
+		if (val1.lobit > val1.hibit || val1.hibit > 31)
+			return -EINVAL;
+		RegMaskWrite(val1.chip & 0xff, val1.addr, val1.lobit,
+			     val1.hibit, val1.data);
+		break;
+
+	default:
+		return -1;
+	}
+	return 0;
+}
+
 long gpioi2c_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
-    unsigned int val;
-	
-	char device_addr;
-	int reg_val,reg_addr;
-	cx25838_regs_data val1;
-	unsigned char chip_addr;
-	int addr;
-	int lo_bit;
-	int hi_bit;
-	int data;
-	
-	
-	switch(cmd)
-	{
-		case GPIO_I2C_READ_BYTE:
-			val = *(unsigned int *)arg;
-			device_addr = (val&0xff000000)>>24;
-			reg_addr = (val&0xff0000)>>16;
-			
-			reg_val = gpio_i2c_read(device_addr, reg_addr);
-			*(unsigned int *)arg = (val&0xffff0000)|reg_val;	
-            //printk("Func:%s, line:%d  dev_addr=0x%x, reg_addr=0x%x, value=0x%x\n", 
-            //    __FUNCTION__, __LINE__, device_addr, reg_addr, reg_val);
-			break;
-		
-		case GPIO_I2C_WRITE_BYTE:
-			val = *(unsigned int *)arg;
-			device_addr = (val&0xff000000)>>24;
-			reg_addr = (val&0xff0000)>>16;
-			
-			reg_val = val&0xffff;
-			gpio_i2c_write(device_addr, reg_addr, reg_val);
-			break;	
-			
-		case GPIO_I2C_READ_DWORD:
-			val = *(unsigned int *)arg;
-			device_addr = (val&0xff000000)>>24;
-			reg_addr = (val&0xffff00)>>8;
-			
-			reg_val = gpio_i2c2_read(device_addr, reg_addr, 4);
-			*(unsigned int *)arg = reg_val;			
-			//printk("Func:%s, line:%d  dev_addr=0x%x, reg_addr=0x%x, value=0x%x\n", 
-            //    __FUNCTION__, __LINE__, device_addr, reg_addr, reg_val);
-			break;
-		
-		case GPIO_I2C_WRITE_DWORD:
-			val1 = *(cx25838_regs_data *)arg;
+	long ret;
 
-			chip_addr=val1.chip&0xff;
-			addr=val1.addr;
-			lo_bit=val1.lobit;
-			hi_bit=val1.hibit;
-			data=val1.data;
-			//printk("Func:%s, line:%d  dev_addr=0x%x, reg_addr=0x%x, lo_bit=0x%x, hi_bit=0x%x, data=0x%x\n", 
-			//__FUNCTION__, __LINE__, chip_addr, addr, lo_bit, hi_bit, data);
-            
-			RegMaskWrite(chip_addr, addr, lo_bit, hi_bit, data);
-			break;		
-	
-		default:
-			return -1;
-	}
-    return 0;
+	mutex_lock(&gpioi2c_ioctl_lock);
+	ret = gpioi2c_ioctl_locked(cmd, (void __user *)arg);
+	mutex_unlock(&gpioi2c_ioctl_lock);
+	return ret;
 }
 
 int gpioi2c_open(struct inode * inode, struct file * file)
@@ -623,20 +637,15 @@ static int __init gpio_i2c_init(void)
     if (!gpio_regs)
         return -ENOMEM;
 
+    /* the bus idle (both lines high) before anyone can reach it */
+    i2c_set(SCL | SDA);
+
     ret = misc_register(&gpioi2c_dev);
     if(0 != ret)
     {
         iounmap(gpio_regs);
     	return -1;
     }
-        
-#if 1         
-    //printk(KERN_INFO OSDRV_MODULE_VERSION_STRING "\n");            
-    //reg = HW_REG(SC_PERCTRL1);
-    //reg |= 0x00004000;
-    //HW_REG(SC_PERCTRL1) = reg;
-    i2c_set(SCL | SDA);
-#endif        		
     return 0;    
 }
 
