@@ -166,6 +166,14 @@ $(PREFIX)tlv_320aic31-objs := tlv320aic31/hi3521a/tlv320aic31.o
 obj-m += $(PREFIX)tlv_320aic31.o
 
 ifeq ($(HI3521A_DIE),hi3521a)
+# --- GPIO bit-banged I2C (gpioi2c.ko) ---
+# The Hi3520DV200's gpio_i2c with its bank and pins as module parameters
+# (gpio_bank, scl, sda), for boards whose decoder the I2C0 controller cannot
+# reach (Xiongmai's AHB7004T-MH-V2: SCL and SDA crossed on the I2C0 pads).
+# The GPIO banks are the Hi3521A's, so not for hi3531a.
+$(PREFIX)gpioi2c-objs := gpio_i2c/hi3521a/gpio_i2c.o
+obj-m += $(PREFIX)gpioi2c.o
+
 # --- MPP modules (closed, relinked from the SDK's .ko) ---
 A521_BLOBS := base sys vdec vfmw jpegd tde region vgs viu vpss vou hifb hdmi \
 	rc venc chnl h264e jpege vda ive aio ai ao aenc adec
