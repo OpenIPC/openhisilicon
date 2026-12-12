@@ -162,8 +162,8 @@ static inline  void FlushDcache(unsigned long addr, unsigned long len)
 
 
 /* for VDH-H264  */
-#define VDH_H264D_MAX_WIDTH       3072
-#define VDH_H264D_MAX_HEIGHT      3072
+#define VDH_H264D_MAX_WIDTH       4096
+#define VDH_H264D_MAX_HEIGHT      4096
 #define VDH_H264D_MIN_WIDTH       128
 #define VDH_H264D_MIN_HEIGHT      128
 #define VDH_H264D_MAX_SPS         32
@@ -174,8 +174,8 @@ static inline  void FlushDcache(unsigned long addr, unsigned long len)
 #define VDH_H264D_MIN_SLICE       1
 
 /* for VDH-HEVC  */
-#define VDH_H265D_MAX_WIDTH       3072
-#define VDH_H265D_MAX_HEIGHT      3072
+#define VDH_H265D_MAX_WIDTH       4096
+#define VDH_H265D_MAX_HEIGHT      4096
 #define VDH_H265D_MIN_WIDTH       128
 #define VDH_H265D_MIN_HEIGHT      128
 #define VDH_H265D_MAX_VPS         16
