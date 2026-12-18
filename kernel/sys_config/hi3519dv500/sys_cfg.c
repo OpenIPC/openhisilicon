@@ -27,6 +27,7 @@
 #define SENSOR_NAME_OS04A10 "os04a10"
 #define SENSOR_NAME_IMX347_SLAVE "imx347_slave"
 #define SENSOR_NAME_IMX515 "imx515"
+#define SENSOR_NAME_IMX664 "imx664"
 #define SENSOR_NAME_SC450AI "sc450ai"
 #define SENSOR_NAME_SC850SL "sc850sl"
 #define MIPI_AD "mipi_ad"
@@ -352,7 +353,10 @@ static unsigned int parse_sensor_clock(const char *name, unsigned int name_len)
         (strncmp(SENSOR_NAME_OS04A10, name, len) == 0)) {
         clock = 0x4001;
     } else if ((strncmp(SENSOR_NAME_IMX515, name, len) == 0) ||
-               (strncmp(SENSOR_NAME_IMX347_SLAVE, name, len) == 0)) {
+               (strncmp(SENSOR_NAME_IMX347_SLAVE, name, len) == 0) ||
+               /* 37.125 MHz: the SIP-K664D5's stock xipc loads sys_config
+                * as imx515 for its IMX664 */
+               (strncmp(SENSOR_NAME_IMX664, name, len) == 0)) {
         clock = 0x8001;
     } else if ((strncmp(SENSOR_NAME_SC450AI, name, len) == 0) ||
                (strncmp(SENSOR_NAME_SC850SL, name, len) == 0)) {
