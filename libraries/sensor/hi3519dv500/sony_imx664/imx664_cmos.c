@@ -636,6 +636,10 @@ static td_void cmos_set_pixel_detect(ot_vi_pipe vi_pipe, td_bool enable)
     if (enable) { /* setup for ISP pixel calibration mode */
         imx664_write_register(vi_pipe, IMX664_GAIN_ADDR_L, 0x00);
         imx664_write_register(vi_pipe, IMX664_GAIN_ADDR_H, 0x00);
+        /* Low conversion gain too, which the vendor (0x54aa20) leaves as AE
+         * set it. Leaving the mode resynchronises every AE register,
+         * FDG_SEL0 included, from the register list. */
+        imx664_write_register(vi_pipe, IMX664_FDG_SEL0_ADDR, 0x00);
 
         imx664_write_register(vi_pipe, IMX664_VMAX_ADDR_L, low_8bits(full_lines_5fps));
         imx664_write_register(vi_pipe, IMX664_VMAX_ADDR_M, high_8bits(full_lines_5fps));
@@ -897,45 +901,43 @@ static td_s32 sensor_register_callback(ot_vi_pipe vi_pipe, ot_isp_3a_alg_lib *ae
     }
 
     sns_attr_info.sns_id = IMX664_ID;
-    ret = cmos_init_sensor_exp_function(&isp_register.sns_exp);
-    if (ret != TD_SUCCESS) {
-        isp_err_trace("cmos init exp function failed!\n");
-        return TD_FAILURE;
-    }
+    (td_void)cmos_init_sensor_exp_function(&isp_register.sns_exp);
+    (td_void)cmos_init_ae_exp_function(&ae_register.sns_exp);
+    (td_void)cmos_init_awb_exp_function(&awb_register.sns_exp);
+
+    /* A failure undoes the registrations before it and frees the context,
+     * so a retry starts from nothing. */
     ret = ot_mpi_isp_sensor_reg_callback(vi_pipe, &sns_attr_info, &isp_register);
     if (ret != TD_SUCCESS) {
         isp_err_trace("sensor register callback function failed!\n");
-        return ret;
-    }
-
-    ret = cmos_init_ae_exp_function(&ae_register.sns_exp);
-    if (ret != TD_SUCCESS) {
-        isp_err_trace("cmos init ae exp function failed!\n");
-        return TD_FAILURE;
+        goto free_ctx;
     }
     ret = ot_mpi_ae_sensor_reg_callback(vi_pipe, ae_lib, &sns_attr_info, &ae_register);
     if (ret != TD_SUCCESS) {
         isp_err_trace("sensor register callback function to ae lib failed!\n");
-        return ret;
-    }
-
-    ret = cmos_init_awb_exp_function(&awb_register.sns_exp);
-    if (ret != TD_SUCCESS) {
-        isp_err_trace("cmos init awb exp function failed!\n");
-        return TD_FAILURE;
+        goto unreg_isp;
     }
     ret = ot_mpi_awb_sensor_reg_callback(vi_pipe, awb_lib, &sns_attr_info, &awb_register);
     if (ret != TD_SUCCESS) {
         isp_err_trace("sensor register callback function to awb lib failed!\n");
-        return ret;
+        goto unreg_ae;
     }
-
     return TD_SUCCESS;
+
+unreg_ae:
+    (td_void)ot_mpi_ae_sensor_unreg_callback(vi_pipe, ae_lib, IMX664_ID);
+unreg_isp:
+    (td_void)ot_mpi_isp_sensor_unreg_callback(vi_pipe, IMX664_ID);
+free_ctx:
+    sensor_ctx_exit(vi_pipe);
+    return ret;
 }
 
+/* Every step is tried even when one fails; the first error is returned. */
 static td_s32 sensor_unregister_callback(ot_vi_pipe vi_pipe, ot_isp_3a_alg_lib *ae_lib, ot_isp_3a_alg_lib *awb_lib)
 {
     td_s32 ret;
+    td_s32 err = TD_SUCCESS;
 
     sns_check_pointer_return(ae_lib);
     sns_check_pointer_return(awb_lib);
@@ -943,23 +945,23 @@ static td_s32 sensor_unregister_callback(ot_vi_pipe vi_pipe, ot_isp_3a_alg_lib *
     ret = ot_mpi_isp_sensor_unreg_callback(vi_pipe, IMX664_ID);
     if (ret != TD_SUCCESS) {
         isp_err_trace("sensor unregister callback function failed!\n");
-        return ret;
+        err = ret;
     }
 
     ret = ot_mpi_ae_sensor_unreg_callback(vi_pipe, ae_lib, IMX664_ID);
     if (ret != TD_SUCCESS) {
         isp_err_trace("sensor unregister callback function to ae lib failed!\n");
-        return ret;
+        err = (err == TD_SUCCESS) ? ret : err;
     }
 
     ret = ot_mpi_awb_sensor_unreg_callback(vi_pipe, awb_lib, IMX664_ID);
     if (ret != TD_SUCCESS) {
         isp_err_trace("sensor unregister callback function to awb lib failed!\n");
-        return ret;
+        err = (err == TD_SUCCESS) ? ret : err;
     }
 
     sensor_ctx_exit(vi_pipe);
-    return TD_SUCCESS;
+    return err;
 }
 
 static td_s32 sensor_set_init(ot_vi_pipe vi_pipe, ot_isp_init_attr *init_attr)

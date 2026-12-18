@@ -85,6 +85,13 @@ regardless), so the next bring-up writes the whole table again.
 If AE has not filled them in yet, VMAX and SHR0 are seeded with the mode's
 frame length and the shortest exposure, so they never go out as zero.
 
+Pixel detection (`cmos_set_pixel_detect`, 0x54aa20) runs at 5 fps with the
+shortest SHR0 and no gain, and also clears FDG_SEL0, which the vendor leaves
+as AE set it; leaving it resynchronises every AE register.
+
+A failed callback registration undoes the ones before it and frees the
+context; unregistration tries every step and returns the first error.
+
 ## Orientation
 
 `pfn_mirror_flip` writes HREVERSE (0x3020) and VREVERSE (0x3021), as the
