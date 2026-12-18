@@ -63,7 +63,12 @@ their key bits off, as in `sony_imx515`.
 SHR0 (0x3050) holds the exposure, counted back from the frame end, rounded
 to an even line and held in [8, VMAX-1]; AE works in steps of 2 lines. An
 exposure as long as the frame or longer gives SHR0 = 8, never a wrapped
-value. VMAX is kept even.
+value, so AE is told the longest exposure is VMAX-8 (the vendor says
+VMAX-2, which the shutter cannot reach). VMAX is kept even.
+
+AE's line time and lines per 500 ms follow the mode's frame rate; the vendor
+fixes them at 30 fps, which halves them in the 60 fps mode until the first
+frame-rate call.
 
 The gain register (0x3070) takes 0.3 dB steps; analog and digital gain are two
 indexes into one table, summed into it. Above analog index 79 the driver
@@ -74,6 +79,9 @@ reaches index 151 (45.3 dB), digital 140 (42 dB), so the code stays within
 240.
 
 The bring-up replays the AE registers before streaming, as the vendor does.
+A register write that fails, or sends less than its three bytes, fails the
+bring-up, and the sensor is then not marked initialised (the vendor marks it
+regardless), so the next bring-up writes the whole table again.
 If AE has not filled them in yet, VMAX and SHR0 are seeded with the mode's
 frame length and the shortest exposure, so they never go out as zero.
 

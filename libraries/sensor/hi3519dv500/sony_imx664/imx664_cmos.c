@@ -96,6 +96,8 @@ const imx664_video_mode_tbl g_imx664_mode_tbl[IMX664_MODE_BUTT] = {
 #define IMX664_HCG_STEPS          51
 
 #define IMX664_SHR0_MIN           8
+/* The longest exposure the shutter can be given: SHR0 no less than 8. */
+#define imx664_max_int_time(fl)   ((fl) - IMX664_SHR0_MIN)
 #define IMX664_PIXEL_DETECT_SHR0  6
 
 #define imx664_err_mode_print(sns_image_mode, sns_state) \
@@ -111,10 +113,15 @@ const imx664_video_mode_tbl g_imx664_mode_tbl[IMX664_MODE_BUTT] = {
 static td_void cmos_get_ae_comm_default(ot_vi_pipe vi_pipe, ot_isp_ae_sensor_default *ae_sns_dft,
     const ot_isp_sns_state *sns_state)
 {
+    /* The vendor (0x54bdb0) writes 30 here for every mode; the 60 fps mode
+     * has the same VMAX at half the line time, so take the mode's rate. */
+    td_u32 fps = (sns_state->img_mode < IMX664_MODE_BUTT) ?
+        (td_u32)g_imx664_mode_tbl[sns_state->img_mode].max_fps : 30; /* 30fps */
+
     ae_sns_dft->full_lines_std = sns_state->fl_std;
     ae_sns_dft->flicker_freq = 50 * 256; /* light flicker freq: 50Hz, accuracy: 256 */
     ae_sns_dft->full_lines_max = IMX664_FULL_LINES_MAX;
-    ae_sns_dft->hmax_times = (1000000000) / (sns_state->fl_std * 30); /* 1000000000ns, 30fps */
+    ae_sns_dft->hmax_times = (1000000000) / (sns_state->fl_std * fps); /* 1000000000ns */
 
     ae_sns_dft->again_accu.accu_type = OT_ISP_AE_ACCURACY_TABLE;
     ae_sns_dft->again_accu.accuracy  = 1;
@@ -126,7 +133,7 @@ static td_void cmos_get_ae_comm_default(ot_vi_pipe vi_pipe, ot_isp_ae_sensor_def
     ae_sns_dft->min_isp_dgain_target = 1 << ae_sns_dft->isp_dgain_shift;
     ae_sns_dft->max_isp_dgain_target = 2 << ae_sns_dft->isp_dgain_shift; /* max 2 */
     if (g_lines_per500ms[vi_pipe] == 0) {
-        ae_sns_dft->lines_per500ms = sns_state->fl_std * 30 / 2; /* 30fps, div 2 */
+        ae_sns_dft->lines_per500ms = sns_state->fl_std * fps / 2; /* div 2 */
     } else {
         ae_sns_dft->lines_per500ms = g_lines_per500ms[vi_pipe];
     }
@@ -167,7 +174,7 @@ static td_void cmos_get_ae_linear_default(ot_vi_pipe vi_pipe, ot_isp_ae_sensor_d
     ae_sns_dft->ae_exp_mode = OT_ISP_AE_EXP_HIGHLIGHT_PRIOR;
     ae_sns_dft->init_exposure = g_init_exposure[vi_pipe] ? g_init_exposure[vi_pipe] : 76151; /* init 76151 */
 
-    ae_sns_dft->max_int_time = sns_state->fl_std - 2; /* sub 2 */
+    ae_sns_dft->max_int_time = imx664_max_int_time(sns_state->fl_std);
     ae_sns_dft->min_int_time = 2; /* min 2 */
     ae_sns_dft->max_int_time_target = 65535; /* max 65535 */
     ae_sns_dft->min_int_time_target = 1; /* min 1 */
@@ -243,7 +250,7 @@ static td_void cmos_fps_set(ot_vi_pipe vi_pipe, td_float fps, ot_isp_ae_sensor_d
 
     ae_sns_dft->fps = fps;
     ae_sns_dft->full_lines_std = sns_state->fl_std;
-    ae_sns_dft->max_int_time = sns_state->fl_std - 2; /* sub 2 */
+    ae_sns_dft->max_int_time = imx664_max_int_time(sns_state->fl_std);
     sns_state->fl[0] = sns_state->fl_std;
     ae_sns_dft->full_lines = sns_state->fl[0];
     ae_sns_dft->hmax_times =
@@ -272,7 +279,7 @@ static td_void cmos_slow_framerate_set(ot_vi_pipe vi_pipe, td_u32 full_lines, ot
     cmos_config_vmax(sns_state, vmax);
 
     ae_sns_dft->full_lines = sns_state->fl[0];
-    ae_sns_dft->max_int_time = sns_state->fl[0] - 2; /* sub 2 */
+    ae_sns_dft->max_int_time = imx664_max_int_time(sns_state->fl[0]);
 
     return;
 }

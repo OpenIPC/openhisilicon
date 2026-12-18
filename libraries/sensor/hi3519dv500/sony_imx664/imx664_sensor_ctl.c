@@ -91,7 +91,7 @@ td_s32 imx664_write_register(ot_vi_pipe vi_pipe, td_u32 addr, td_u32 data)
     buf[2] = data & 0xff; /* index 2 */
 
     ret = write(g_fd[vi_pipe], buf, IMX664_ADDR_BYTE + IMX664_DATA_BYTE);
-    if (ret < 0) {
+    if (ret != IMX664_ADDR_BYTE + IMX664_DATA_BYTE) {
         isp_err_trace("I2C_WRITE error!\n");
         return TD_FAILURE;
     }
@@ -104,26 +104,36 @@ static void delay_ms(int ms)
 }
 
 /* imx664_standby, 0x54cb50 */
-void imx664_standby(ot_vi_pipe vi_pipe)
+static td_s32 imx664_enter_standby(ot_vi_pipe vi_pipe)
 {
     td_s32 ret = TD_SUCCESS;
     ret += imx664_write_register(vi_pipe, IMX664_STANDBY_ADDR, 0x01);
     ret += imx664_write_register(vi_pipe, 0x3001, 0x00);
     ret += imx664_write_register(vi_pipe, IMX664_XMSTA_ADDR, 0x01);
-    if (ret != TD_SUCCESS) {
-        isp_err_trace("write register failed!\n");
-    }
+    return ret;
 }
 
 /* imx664_restart, 0x54cbe0 */
-void imx664_restart(ot_vi_pipe vi_pipe)
+static td_s32 imx664_leave_standby(ot_vi_pipe vi_pipe)
 {
     td_s32 ret = TD_SUCCESS;
     ret += imx664_write_register(vi_pipe, IMX664_STANDBY_ADDR, 0x00);
     delay_ms(24); /* 24ms */
     ret += imx664_write_register(vi_pipe, IMX664_XMSTA_ADDR, 0x00);
     ret += imx664_write_register(vi_pipe, 0x30a5, 0x00);
-    if (ret != TD_SUCCESS) {
+    return ret;
+}
+
+void imx664_standby(ot_vi_pipe vi_pipe)
+{
+    if (imx664_enter_standby(vi_pipe) != TD_SUCCESS) {
+        isp_err_trace("write register failed!\n");
+    }
+}
+
+void imx664_restart(ot_vi_pipe vi_pipe)
+{
+    if (imx664_leave_standby(vi_pipe) != TD_SUCCESS) {
         isp_err_trace("write register failed!\n");
     }
 }
@@ -225,25 +235,26 @@ static td_u8 imx664_table_value(const imx664_reg_cfg *cfg, td_bool fps60)
 }
 
 /* imx664_linear_1520p30_init 0x54fc70, imx664_linear_1520p60_init 0x54eca0 */
-static void imx664_linear_1520p_init(ot_vi_pipe vi_pipe, td_bool fps60)
+static td_s32 imx664_linear_1520p_init(ot_vi_pipe vi_pipe, td_bool fps60)
 {
     td_u32 i;
     td_s32 ret = TD_SUCCESS;
 
-    imx664_standby(vi_pipe);
+    ret += imx664_enter_standby(vi_pipe);
     for (i = 0; i < sizeof(g_imx664_linear_1520p30) / sizeof(g_imx664_linear_1520p30[0]); i++) {
         ret += imx664_write_register(vi_pipe, g_imx664_linear_1520p30[i].addr,
                                      imx664_table_value(&g_imx664_linear_1520p30[i], fps60));
     }
     ret += imx664_default_reg_init(vi_pipe);
     ret += imx664_write_orientation(vi_pipe);
-    imx664_restart(vi_pipe);
+    ret += imx664_leave_standby(vi_pipe);
 
     if (ret != TD_SUCCESS) {
         isp_err_trace("imx664 1520P %dfps LINE init failed!\n", fps60 ? 60 : 30); /* 60fps, 30fps */
-        return;
+        return TD_FAILURE;
     }
     printf("===IMX664 1520P %dfps 12bit LINE Init OK!===\n", fps60 ? 60 : 30); /* 60fps, 30fps */
+    return TD_SUCCESS;
 }
 
 /* imx664_init, 0x550d20 */
@@ -257,7 +268,12 @@ void imx664_init(ot_vi_pipe vi_pipe)
         return;
     }
 
-    imx664_linear_1520p_init(vi_pipe, sns_state->img_mode == IMX664_SENSOR_1520P_60FPS_LINEAR_MODE);
+    /* Left uninitialised on a failed write, so the next bring-up writes the
+     * whole table again. (The vendor's imx664_init sets it regardless.) */
+    if (imx664_linear_1520p_init(vi_pipe, sns_state->img_mode == IMX664_SENSOR_1520P_60FPS_LINEAR_MODE) !=
+        TD_SUCCESS) {
+        return;
+    }
     sns_state->init = TD_TRUE;
 }
 
