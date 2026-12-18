@@ -22,7 +22,7 @@ jobs:
           - platform: gk7205v200
             board: gk7205v200_lite
           - platform: hi3516cv500
-            board: hi3516cv500_lite
+            board: hi3516cv500_ultimate
           - platform: hi3516cv200
             board: hi3516cv200_lite
           - platform: hi3516cv300
@@ -46,7 +46,7 @@ jobs:
           # this family yet, so the kernel comes from firmware and kernel/ is
           # built against it directly.
           - platform: hi3536dv100
-            board: hi3536dv100_lite
+            board: hi3536dv100_ultimate
             kmod_only: true
           - platform: hi3516ev300
             board: hi3516ev300_neo
