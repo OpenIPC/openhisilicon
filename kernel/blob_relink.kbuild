@@ -9,9 +9,12 @@
 #   BLOB_VENDOR_KVER  the SDK kernel's exact version, e.g. 4.9.37 (any other
 #                     kernel, even another 4.9.x, gets the relinkable copies)
 #   BLOB_REDEFINE     optional: kernel symbols whose callers in the blobs
-#                     must call hi49_<symbol> instead, because the call
-#                     passes a structure whose layout changed (see
-#                     osal_v2_shim/abi49.c)
+#                     must call $(BLOB_REDEFINE_PREFIX)<symbol> instead,
+#                     because the call passes a structure whose layout
+#                     changed (see osal_v2_shim/abi49.c, osal_v1_shim/abi30.c)
+#   BLOB_REDEFINE_PREFIX  hi49_ unless set
+#   BLOB_LEGACY_PARAMS    set for blobs older than 3.11, whose 16-byte struct
+#                     kernel_param scripts/legacy_param.py rewrites
 #
 # and use $(BLOB_DIR_USE) in every <mod>-objs afterwards.
 #
@@ -51,6 +54,8 @@
 #     but a reminder that the vendor struct module has decided what runs).
 # In QEMU, a hi3516cv200_lite build loaded 4 modules instead of 30.
 
+BLOB_REDEFINE_PREFIX ?= hi49_
+
 ifeq ($(VERSION).$(PATCHLEVEL).$(SUBLEVEL),$(BLOB_VENDOR_KVER))
 BLOB_DIR_USE := $(BLOB_DIR)
 else
@@ -63,9 +68,11 @@ quiet_cmd_blob_relink = OBJCOPY $@
 		--weaken-symbol=__this_module \
 		--remove-section=.modinfo --remove-section=.note.Linux \
 		--remove-section='__ksymtab*' --remove-section='.rel__ksymtab*' \
-		$(foreach s,$(BLOB_REDEFINE),--redefine-sym $(s)=hi49_$(s)) \
+		$(foreach s,$(BLOB_REDEFINE),--redefine-sym $(s)=$(BLOB_REDEFINE_PREFIX)$(s)) \
 		$< $@ && \
-	python3 $(src)/../scripts/pv_table_rel32.py $@
+	python3 $(src)/../scripts/pv_table_rel32.py $@ \
+	$(if $(BLOB_LEGACY_PARAMS),&& python3 $(src)/../scripts/legacy_param.py \
+		"$(OBJCOPY)" "$(CC) $(KBUILD_AFLAGS)" "$(LD)" $@ $@.p && mv $@.p $@)
 
 $(obj)/$(BLOB_DIR_USE)/%.o: $(src)/$(BLOB_DIR)/%.o FORCE
 	$(call if_changed,blob_relink)

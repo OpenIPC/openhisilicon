@@ -40,13 +40,25 @@ CFLAGS_osal_v1_shim/cv100_shim.o := \
 	-Dno_llseek=__v1_shim_no_llseek_unused_inline \
 	-Ddma_alloc_coherent=__v1_shim_dma_alloc_coherent_unused_inline \
 	-Ddma_free_coherent=__v1_shim_dma_free_coherent_unused_inline
-$(PREFIX)v1_shim-objs := osal_v1_shim/cv100_shim.o
+$(PREFIX)v1_shim-objs := osal_v1_shim/cv100_shim.o osal_v1_shim/abi30.o
+# The modules linked from vendor blobs (abi30.c gives their init a 3.0
+# thread_info). Computed from every <mod>-objs drawing on $(CV100_BLOB_DIR);
+# expanded at compile time, after all of them.
+CFLAGS_osal_v1_shim/abi30.o = -DHI30_BLOB_MODULES='" $(foreach v,$(filter %-objs,$(.VARIABLES)),$(if $(findstring $(CV100_BLOB_DIR)/,$($(v))),$(v:-objs=))) "'
 obj-m += $(PREFIX)v1_shim.o
 
 # The blobs are finished 3.0.8 .ko files; on any other kernel they link from
 # relinkable copies without the SDK kernel's struct module (blob_relink.kbuild).
 BLOB_DIR = obj/hi3516cv100
 BLOB_VENDOR_KVER = 3.0.8
+BLOB_LEGACY_PARAMS = y
+# Calls that hand the kernel a 3.0-layout structure (osal_v1_shim/abi30.c)
+BLOB_REDEFINE_PREFIX = hi30_
+BLOB_REDEFINE = misc_register misc_deregister remap_pfn_range \
+	create_proc_entry init_timer_key add_timer del_timer mod_timer \
+	tasklet_init __tasklet_schedule tasklet_kill mutex_lock mutex_unlock \
+	down_write up_write request_threaded_irq free_irq \
+	prepare_to_wait autoremove_wake_function
 include $(src)/blob_relink.kbuild
 CV100_BLOB_DIR = $(BLOB_DIR_USE)
 CV100_INIT_DIR = init/hi3516cv100

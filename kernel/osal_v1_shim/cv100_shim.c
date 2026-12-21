@@ -106,6 +106,7 @@ MODULE_DESCRIPTION("cv100 V1 OSAL shim — re-exports removed-since-3.0 kernel A
 #include <linux/sched.h>      /* __cond_resched */
 #include <linux/slab.h>       /* __kmalloc_noprof, kmem_cache_alloc_noprof */
 #include <linux/vmalloc.h>    /* vmalloc_noprof */
+#include "abi30.h"           /* the 3.0 ABI bridge */
 #include <stdarg.h>           /* va_list, va_start, va_end (vprintk wrapper) */
 
 /* Now that headers are processed, restore the legacy names so our own
@@ -156,14 +157,8 @@ EXPORT_SYMBOL(do_gettimeofday);
 
 struct ctl_table_header *register_sysctl_table(struct ctl_table *table)
 {
-	int count = 0;
-	while (table[count].procname)
-		count++;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
-	return register_sysctl_sz("hisi", table, count);
-#else
-	return register_sysctl("hisi", table);
-#endif
+	/* table is the blob's 3.0 tree, .child links and all */
+	return hi30_register_sysctl("", table);
 }
 EXPORT_SYMBOL(register_sysctl_table);
 
@@ -232,7 +227,7 @@ EXPORT_SYMBOL(_cond_resched);
 
 void *__v1_shim_kmalloc(size_t size, gfp_t flags)
 {
-	return __kmalloc_noprof(size, flags);
+	return __kmalloc_noprof(size, hi30_gfp((__force u32)flags));
 }
 #undef __kmalloc
 extern void *__kmalloc(size_t size, gfp_t flags)
@@ -246,7 +241,7 @@ EXPORT_SYMBOL(__kmalloc);
 
 void *__v1_shim_kmem_cache_alloc(struct kmem_cache *s, gfp_t flags)
 {
-	return kmem_cache_alloc_noprof(s, flags);
+	return kmem_cache_alloc_noprof(s, hi30_gfp((__force u32)flags));
 }
 #undef kmem_cache_alloc
 extern void *kmem_cache_alloc(struct kmem_cache *s, gfp_t flags)
@@ -411,7 +406,9 @@ unsigned long __v1_shim_do_mmap_pgoff(struct file *file, unsigned long addr,
 				      unsigned long len, unsigned long prot,
 				      unsigned long flags, unsigned long pgoff)
 {
-	return vm_mmap(file, addr, len, prot, flags, pgoff << PAGE_SHIFT);
+	/* file is the blob's 3.0 view of an open file (abi30.c) */
+	return vm_mmap(hi30_real_file(file), addr, len, prot, flags,
+		       pgoff << PAGE_SHIFT);
 }
 extern unsigned long do_mmap_pgoff(struct file *file, unsigned long addr,
 				   unsigned long len, unsigned long prot,
@@ -439,7 +436,12 @@ EXPORT_SYMBOL(do_munmap);
 unsigned long __v1_shim___copy_to_user(void __user *to,
 				       const void *from, unsigned long n)
 {
-	return arm_copy_to_user(to, from, n);
+	/* the SDK kernel had no software PAN; open user access ourselves */
+	unsigned int ua = uaccess_save_and_enable();
+
+	n = arm_copy_to_user(to, from, n);
+	uaccess_restore(ua);
+	return n;
 }
 extern unsigned long __copy_to_user(void __user *to,
 				    const void *from, unsigned long n)
@@ -450,7 +452,11 @@ unsigned long __v1_shim___copy_from_user(void *to,
 					 const void __user *from,
 					 unsigned long n)
 {
-	return arm_copy_from_user(to, from, n);
+	unsigned int ua = uaccess_save_and_enable();
+
+	n = arm_copy_from_user(to, from, n);
+	uaccess_restore(ua);
+	return n;
 }
 extern unsigned long __copy_from_user(void *to,
 				      const void __user *from,
@@ -475,7 +481,20 @@ EXPORT_SYMBOL(msecs_to_jiffies);
 #include <linux/gfp.h>
 unsigned long __v1_shim___get_free_pages(gfp_t gfp_mask, unsigned int order)
 {
-	return get_free_pages_noprof(gfp_mask, order);
+	u32 gfp30 = (__force u32)gfp_mask;
+
+	/*
+	 * 3.0's SLUB inlined a large kmalloc() as
+	 * __get_free_pages(flags | __GFP_COMP, order), and its kfree() took
+	 * those pages back. 7.0's kfree() refuses pages it did not hand out
+	 * ("Not a kmalloc allocation") and leaks them, so serve 3.0 compound
+	 * requests from kmalloc. The blobs import no free_pages, so every
+	 * compound request of theirs is such a kmalloc.
+	 */
+	if (gfp30 & 0x4000)	/* 3.0 __GFP_COMP */
+		return (unsigned long)kmalloc(PAGE_SIZE << order,
+					      hi30_gfp(gfp30 & ~0x4000));
+	return get_free_pages_noprof(hi30_gfp(gfp30), order);
 }
 #undef __get_free_pages
 extern unsigned long __get_free_pages(gfp_t gfp_mask, unsigned int order)
@@ -590,6 +609,7 @@ EXPORT_SYMBOL(rtc_tm_to_time);
 #undef schedule_work
 bool __v1_shim_schedule_work(struct work_struct *work)
 {
+	hi30_work_prepare(work);	/* 3.0 INIT_WORK data; 3.0 thread_info */
 	return queue_work_on(WORK_CPU_UNBOUND, system_wq, work);
 }
 extern bool schedule_work(struct work_struct *work)
@@ -627,6 +647,10 @@ EXPORT_SYMBOL(__udelay);
 static int __init v1_shim_init(void)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
+	int ret = hi30_init();	/* 3.0 thread_info for blob module init */
+
+	if (ret)
+		return ret;
 	pr_info("cv100 V1 OSAL shim: ready "
 		"(do_gettimeofday, register_sysctl_table, init_timer_key, "
 		"strlcpy, _cond_resched, __kmalloc, kmem_cache_alloc, "
