@@ -39,6 +39,7 @@
 #include "mod_ext.h"
 #include "sys_ext.h"
 #include "isp_ext.h"
+#include "himedia_isp_bus.h"
 #include "dev_ext.h"
 #include "acm_ext.h"
 
@@ -1852,6 +1853,17 @@ HI_S32 ISP_RegisterBusCallBack (ISP_DEV IspDev,
     return HI_SUCCESS;
 }
 
+/*
+ * A bus callback offered through himedia_isp_bus.h. sensor_i2c and
+ * sensor_spi no longer import g_stIspExpFunc: they use GPL-only symbols,
+ * and this module carries the closed MPP modules' taint.
+ */
+static int ISP_BusOffered(int dev, int type, void *cb)
+{
+    return ISP_RegisterBusCallBack(dev, (ISP_BUS_TYPE_E)type,
+                                   (ISP_BUS_CALLBACK_S *)cb);
+}
+
 HI_S32 ISP_RegisterPirisCallBack (ISP_DEV IspDev, ISP_PIRIS_CALLBACK_S *pstPirisCb)
 {
     ISP_DRV_CTX_S *pstDrvCtx = HI_NULL;
@@ -3220,6 +3232,8 @@ static int __init ISP_ModInit(void)
 
     g_stIspExpFunc.pfnISPRegisterBusCallBack = ISP_RegisterBusCallBack;
     g_stIspPirisExpFunc.pfnISPRegisterPirisCallBack = ISP_RegisterPirisCallBack;
+    /* sensor_i2c/sensor_spi offer their bus callbacks through himedia */
+    himedia_isp_bus_subscribe(ISP_BusOffered);
 
     printk(KERN_INFO  "ISP Mod init!\n");
     return HI_SUCCESS;
@@ -3244,6 +3258,7 @@ static void __exit ISP_ModExit(void)
     HI_BOOL bClkEn = HI_FALSE;
 #endif
 
+    himedia_isp_bus_subscribe(HI_NULL);
     g_stIspExpFunc.pfnISPRegisterBusCallBack = HI_NULL;
     g_stIspPirisExpFunc.pfnISPRegisterPirisCallBack = HI_NULL;
     ISP_DRV_Exit();

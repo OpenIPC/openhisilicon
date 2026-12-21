@@ -9,6 +9,7 @@
 
 #include <linux/delay.h>
 #include "isp_ext.h"
+#include "himedia_isp_bus.h"
 
 /*
  * OpenIPC's hisilicon-hi3516cv200 kernel patches i2c with a vendor
@@ -176,22 +177,21 @@ int hi_i2c_read(unsigned char dev_addr, unsigned int reg_addr,
 	return ret_data;
 }
 
+/*
+ * Hand the ISP our write function through himedia (himedia_isp_bus.h), not
+ * through open_isp's g_stIspExpFunc: this module uses the GPL-only I2C
+ * client API, and importing from open_isp -- which carries the closed MPP
+ * modules' taint -- is refused since Linux 5.13. The ISP picks the
+ * callback up whenever it loads, before or after this module.
+ */
+static ISP_BUS_CALLBACK_S stBusCb = {
+    .pfnISPWriteI2CData = hi_sensor_i2c_write,
+};
+static ISP_BUS_CALLBACK_S stNoBusCb;
+
 static int hi_dev_isp_register(void)
 {
-    ISP_BUS_CALLBACK_S stBusCb = {0};
-
-    stBusCb.pfnISPWriteI2CData = hi_sensor_i2c_write;
-    if (CKFN_ISP_RegisterBusCallBack())
-    {
-        CALL_ISP_RegisterBusCallBack(0, ISP_BUS_TYPE_I2C, &stBusCb);
-    }
-    else
-    {
-        printk("register i2c_write_callback to isp failed, hi_i2c init is failed!\n");
-        return -1;
-    }
-
-    return 0;
+    return himedia_isp_bus_offer(0, ISP_BUS_TYPE_I2C, &stBusCb);
 }
 
 static int hi_dev_init(void)
@@ -200,9 +200,20 @@ static int hi_dev_init(void)
 
     // use i2c0
     i2c_adap = i2c_get_adapter(0);
+    if (!i2c_adap)
+    {
+        printk(KERN_ERR "sensor_i2c: no I2C bus 0\n");
+        return -ENODEV;
+    }
 	sensor_client = i2c_new_device(i2c_adap, &hi_info);
 
 	i2c_put_adapter(i2c_adap);
+    /* NULL on 4.9, an ERR_PTR from i2c_new_client_device() on newer kernels */
+    if (IS_ERR_OR_NULL(sensor_client))
+    {
+        printk(KERN_ERR "sensor_i2c: cannot add the sensor client on I2C bus 0\n");
+        return sensor_client ? PTR_ERR(sensor_client) : -ENODEV;
+    }
     hi_dev_isp_register();
 
     printk(KERN_INFO "load sensor_i2c.ko ...OK!\n");
@@ -211,6 +222,7 @@ static int hi_dev_init(void)
 
 static void hi_dev_exit(void)
 {
+    himedia_isp_bus_withdraw(0, ISP_BUS_TYPE_I2C, &stNoBusCb);
     i2c_unregister_device(sensor_client);
     printk(KERN_INFO "unload sensor_i2c.ko ...OK!\n");
 }

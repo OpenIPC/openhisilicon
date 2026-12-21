@@ -37,6 +37,7 @@
 #include <asm/uaccess.h>
 
 #include "isp_ext.h"
+#include "himedia_isp_bus.h"
 
 static unsigned bus_num = 0;
 static unsigned csn = 0;
@@ -252,6 +253,18 @@ static void ssp_test(void)
 }
 #endif
 
+/*
+ * Hand the ISP our write function through himedia (himedia_isp_bus.h), not
+ * through open_isp's g_stIspExpFunc: this module uses the GPL-only SPI API,
+ * and importing from open_isp -- which carries the closed MPP modules'
+ * taint -- is refused since Linux 5.13. The ISP picks the callback up
+ * whenever it loads, before or after this module.
+ */
+static ISP_BUS_CALLBACK_S stBusCb = {
+    .pfnISPWriteSSPData = hi_ssp_write,
+};
+static ISP_BUS_CALLBACK_S stNoBusCb;
+
 static int __init sensor_spi_dev_init(void)
 {
     int 			    status = 0;
@@ -259,17 +272,9 @@ static int __init sensor_spi_dev_init(void)
     struct device*		dev;
     char 			    spi_name[128] = {0};
 
-    ISP_BUS_CALLBACK_S stBusCb = {0};
-    stBusCb.pfnISPWriteSSPData = hi_ssp_write;
-    if (CKFN_ISP_RegisterBusCallBack())
-    {
-        CALL_ISP_RegisterBusCallBack(0, ISP_BUS_TYPE_SSP, &stBusCb);
-    }
-    else
-    {
-        printk("register ssp_write_callback to isp failed, ssp init is failed!\n");
-        return -1;
-    }
+    status = himedia_isp_bus_offer(0, ISP_BUS_TYPE_SSP, &stBusCb);
+    if (status)
+        return status;
 
     master = spi_busnum_to_master(bus_num);
     if (master)
@@ -303,12 +308,16 @@ static int __init sensor_spi_dev_init(void)
 end1:
     put_device(dev);
 end0:
-    printk(KERN_INFO "load sensor_spi.ko ...OK!\n");
+    if (status)
+        himedia_isp_bus_withdraw(0, ISP_BUS_TYPE_SSP, &stNoBusCb);
+    else
+        printk(KERN_INFO "load sensor_spi.ko ...OK!\n");
     return status;
 }
 
 static void __exit sensor_spi_dev_exit(void)
 {
+    himedia_isp_bus_withdraw(0, ISP_BUS_TYPE_SSP, &stNoBusCb);
     printk("%s, %s, %d line\n", __FILE__, __func__, __LINE__);
     printk(KERN_INFO "unload sensor_spi.ko ...OK!\n");
 }

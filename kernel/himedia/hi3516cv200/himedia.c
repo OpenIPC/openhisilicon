@@ -23,6 +23,7 @@
 #include <linux/sched.h>
 
 #include "base.h"
+#include "himedia_isp_bus.h"
 
 static LIST_HEAD(himedia_list);
 static DEFINE_MUTEX(himedia_sem);
@@ -218,6 +219,82 @@ int himedia_unregister(struct himedia_device * himedia)
 	return 0;
 }
 EXPORT_SYMBOL(himedia_unregister);
+
+/*
+ * ISP bus rendezvous (himedia_isp_bus.h): sensor_i2c/sensor_spi offer their
+ * register-write callbacks, the ISP subscribes. Both run from module
+ * init/exit, so a mutex is enough.
+ */
+#define HIMEDIA_ISP_BUS_SLOTS 4
+
+static struct {
+	int dev;
+	int type;
+	void *cb;
+} himedia_isp_bus_offers[HIMEDIA_ISP_BUS_SLOTS];
+static himedia_isp_bus_fn himedia_isp_bus_isp;
+static DEFINE_MUTEX(himedia_isp_bus_lock);
+
+void himedia_isp_bus_subscribe(himedia_isp_bus_fn fn)
+{
+	int i;
+
+	mutex_lock(&himedia_isp_bus_lock);
+	himedia_isp_bus_isp = fn;
+	for (i = 0; fn && i < HIMEDIA_ISP_BUS_SLOTS; i++)
+		if (himedia_isp_bus_offers[i].cb)
+			fn(himedia_isp_bus_offers[i].dev,
+			   himedia_isp_bus_offers[i].type,
+			   himedia_isp_bus_offers[i].cb);
+	mutex_unlock(&himedia_isp_bus_lock);
+}
+EXPORT_SYMBOL(himedia_isp_bus_subscribe);
+
+int himedia_isp_bus_offer(int dev, int type, void *cb)
+{
+	int i, free = -1, ret = 0;
+
+	mutex_lock(&himedia_isp_bus_lock);
+	for (i = 0; i < HIMEDIA_ISP_BUS_SLOTS; i++) {
+		if (himedia_isp_bus_offers[i].cb &&
+		    himedia_isp_bus_offers[i].dev == dev &&
+		    himedia_isp_bus_offers[i].type == type)
+			break;
+		if (!himedia_isp_bus_offers[i].cb && free < 0)
+			free = i;
+	}
+	if (i == HIMEDIA_ISP_BUS_SLOTS)
+		i = free;
+	if (i < 0) {
+		ret = -ENOSPC;
+		goto out;
+	}
+	himedia_isp_bus_offers[i].dev = dev;
+	himedia_isp_bus_offers[i].type = type;
+	himedia_isp_bus_offers[i].cb = cb;
+	if (himedia_isp_bus_isp)
+		ret = himedia_isp_bus_isp(dev, type, cb);
+out:
+	mutex_unlock(&himedia_isp_bus_lock);
+	return ret;
+}
+EXPORT_SYMBOL(himedia_isp_bus_offer);
+
+void himedia_isp_bus_withdraw(int dev, int type, void *empty_cb)
+{
+	int i;
+
+	mutex_lock(&himedia_isp_bus_lock);
+	for (i = 0; i < HIMEDIA_ISP_BUS_SLOTS; i++)
+		if (himedia_isp_bus_offers[i].cb &&
+		    himedia_isp_bus_offers[i].dev == dev &&
+		    himedia_isp_bus_offers[i].type == type)
+			himedia_isp_bus_offers[i].cb = NULL;
+	if (himedia_isp_bus_isp)
+		himedia_isp_bus_isp(dev, type, empty_cb);
+	mutex_unlock(&himedia_isp_bus_lock);
+}
+EXPORT_SYMBOL(himedia_isp_bus_withdraw);
 
 unsigned long long hi_sched_clock(void)
 {
