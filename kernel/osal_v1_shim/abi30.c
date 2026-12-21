@@ -48,6 +48,12 @@
  *   +136  fake thread_info flags         TIF_SIGPENDING mirror
  *   +140  magic
  *   +144  the real task
+ *   +292  fake task->mm (+164)  --> +336, or NULL for kernel threads
+ *   +328  fake task->pid (+200), +332 ->tgid (+204)
+ *
+ * mm: mmz's remap ioctl takes &current->mm->mmap_sem (redirected to a twin
+ * rwsem keyed by that address; vm_mmap takes the real lock) and records
+ * current->pid; the fake mm is only an address.
  *
  * The blobs never read the fake task's fields beyond that; the kernel only
  * meets it as wait->private, so autoremove_wake_function and prepare_to_wait
@@ -179,6 +185,10 @@
 #define FAKE30_FLAGS		(FAKE30_TASK + 8)
 #define FAKE30_MAGIC		(FAKE30_TASK + 12)
 #define FAKE30_REAL		(FAKE30_TASK + 16)
+#define FAKE30_MM_PTR		(FAKE30_TASK + 164)	/* 3.0 task->mm */
+#define FAKE30_PID		(FAKE30_TASK + 200)	/* 3.0 task->pid */
+#define FAKE30_TGID		(FAKE30_TASK + 204)	/* 3.0 task->tgid */
+#define FAKE30_MM		336	/* fake mm: only its address is used */
 #define HI30_FAKE_MAGIC		0x68693330	/* "hi30" */
 
 /* ---- field access --------------------------------------------------- */
@@ -224,6 +234,9 @@ static void hi30_ti_enter(unsigned int preempt)
 	PTR30(bottom, FAKE30_STACK) = AT(bottom, FAKE30_FLAGS);
 	U32_30(bottom, FAKE30_MAGIC) = HI30_FAKE_MAGIC;
 	PTR30(bottom, FAKE30_REAL) = current;
+	PTR30(bottom, FAKE30_MM_PTR) = current->mm ? AT(bottom, FAKE30_MM) : NULL;
+	U32_30(bottom, FAKE30_PID) = current->pid;
+	U32_30(bottom, FAKE30_TGID) = current->tgid;
 	hi30_sync_signal(bottom);
 }
 
@@ -271,12 +284,16 @@ struct hi30_bridge {
 };
 
 /* proc_inode prefix directly before the inode: PDE(inode) works */
+#define HI30_FILE_MAGIC 0x66693330	/* "fi30" */
+
 struct hi30_file {
-	u64 file30[FILE30_SIZE / 8];
+	u64 file30[FILE30_SIZE / 8];	/* first: the blob gets this address */
 	u64 dentry30[DENTRY30_SIZE / 8];
 	u64 pinode30[PROC_INODE30_VFS_INODE / 8];
 	u64 inode30[INODE30_SIZE / 8];
 	const void *fops30;
+	u32 magic;
+	struct file *real;
 };
 
 struct hi30_misc {
@@ -305,6 +322,8 @@ static void hi30_file_init(struct hi30_file *hf, const void *fops30,
 			   struct inode *inode, struct file *file, void *pde)
 {
 	hf->fops30 = fops30;
+	hf->magic = HI30_FILE_MAGIC;
+	hf->real = file;
 	U32_30(hf->inode30, INODE30_I_RDEV) = inode->i_rdev;
 	PTR30(hf->inode30, INODE30_I_PRIVATE) = inode->i_private;
 	PTR30(hf->pinode30, PROC_INODE30_PDE) = pde;
@@ -314,6 +333,14 @@ static void hi30_file_init(struct hi30_file *hf, const void *fops30,
 	U32_30(hf->file30, FILE30_F_COUNT) = 1;
 	U32_30(hf->file30, FILE30_F_MODE) = (__force u32)file->f_mode;
 	hi30_sync_in(hf, file);
+}
+
+/* A blob handing "its" file back to the kernel (do_mmap_pgoff) */
+struct file *hi30_real_file(void *file30)
+{
+	struct hi30_file *hf = file30;
+
+	return file30 && hf->magic == HI30_FILE_MAGIC ? hf->real : file30;
 }
 
 static int hi30_open(struct inode *inode, struct file *file)

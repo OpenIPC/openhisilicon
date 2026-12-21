@@ -406,7 +406,9 @@ unsigned long __v1_shim_do_mmap_pgoff(struct file *file, unsigned long addr,
 				      unsigned long len, unsigned long prot,
 				      unsigned long flags, unsigned long pgoff)
 {
-	return vm_mmap(file, addr, len, prot, flags, pgoff << PAGE_SHIFT);
+	/* file is the blob's 3.0 view of an open file (abi30.c) */
+	return vm_mmap(hi30_real_file(file), addr, len, prot, flags,
+		       pgoff << PAGE_SHIFT);
 }
 extern unsigned long do_mmap_pgoff(struct file *file, unsigned long addr,
 				   unsigned long len, unsigned long prot,

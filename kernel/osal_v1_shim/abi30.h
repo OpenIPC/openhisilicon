@@ -15,6 +15,8 @@ gfp_t hi30_gfp(u32 flags30);
 struct ctl_table_header *hi30_register_sysctl(const char *path,
 					      const void *table30);
 void hi30_work_prepare(struct work_struct *work);
+struct file;
+struct file *hi30_real_file(void *file30);
 int hi30_init(void);
 
 #endif
