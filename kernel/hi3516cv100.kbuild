@@ -43,7 +43,12 @@ CFLAGS_osal_v1_shim/cv100_shim.o := \
 $(PREFIX)v1_shim-objs := osal_v1_shim/cv100_shim.o
 obj-m += $(PREFIX)v1_shim.o
 
-CV100_BLOB_DIR = obj/hi3516cv100
+# The blobs are finished 3.0.8 .ko files; on any other kernel they link from
+# relinkable copies without the SDK kernel's struct module (blob_relink.kbuild).
+BLOB_DIR = obj/hi3516cv100
+BLOB_VENDOR_KVER = 3.0.8
+include $(src)/blob_relink.kbuild
+CV100_BLOB_DIR = $(BLOB_DIR_USE)
 CV100_INIT_DIR = init/hi3516cv100
 
 # --- MMZ module (blob — source needs kernel 3.0→4.9 porting for mach/hardware.h) ---

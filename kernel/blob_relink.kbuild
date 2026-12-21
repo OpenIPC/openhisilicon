@@ -1,0 +1,60 @@
+# blob_relink.kbuild -- relinkable copies of finished vendor .ko blobs, for
+# kernels other than the one the SDK shipped.
+#
+# Included by the families whose kernel/obj/<chiparch>/ blobs are complete
+# vendor modules with init_module/cleanup_module renamed (hi3516cv100 3.0,
+# hi3516cv200 and hi3516av100 4.9, hi3519v101 3.18). Set first:
+#
+#   BLOB_DIR          obj/<chiparch>, the tracked blobs
+#   BLOB_VENDOR_KVER  the SDK kernel's exact version, e.g. 4.9.37 (any other
+#                     kernel, even another 4.9.x, gets the relinkable copies)
+#
+# and use $(BLOB_DIR_USE) in every <mod>-objs afterwards.
+#
+# Each blob still carries the SDK kernel's struct module
+# (.gnu.linkonce.this_module) and .modinfo. ld keeps the first linkonce copy
+# it sees, and the blob links before modpost's <mod>.mod.o, so the relinked
+# module ships the SDK kernel's struct module -- its size, its .init/.exit,
+# and its name (hi3518e_base, not open_base) -- plus a second vermagic. On
+# any other kernel that module is refused: ".gnu.linkonce.this_module
+# section size must match the kernel's built struct module size"
+# (openhisilicon#333, OpenIPC/firmware#2855).
+#
+# So for other kernels each blob is copied through objcopy, as
+# scripts/ko2obj.sh does for whole-.ko SDKs: the section becomes plain data,
+# __this_module turns weak so modpost's strong definition wins and the
+# blob's THIS_MODULE references resolve to it, and .modinfo goes, leaving the
+# wrapper's MODULE_LICENSE and the kernel's vermagic. __param is untouched.
+# --strip-debug because hi3516a_pm.o's DWARF relocates against the .modinfo
+# section symbol, and objcopy will not drop a section something refers to.
+#
+# On the SDK kernel itself (the _lite boards) the tracked blobs link as they
+# always have. Rewriting them there too was tried in #334 and reverted:
+#   - The module names change from the vendor's (hi3518e_sys) to modpost's
+#     (open_sys), and the firmware's load_hisilicon scripts rmmod the vendor
+#     names -- among other places in the sensor auto-detect path, which then
+#     leaves base and sys loaded with sensor=unknown.
+#   - The wrapper's module_init starts running instead of the blob's, which
+#     surfaced a duplicate sysctl registration in two wrappers (since fixed,
+#     but a reminder that the vendor struct module has decided what runs).
+# In QEMU, a hi3516cv200_lite build loaded 4 modules instead of 30.
+
+ifeq ($(VERSION).$(PATCHLEVEL).$(SUBLEVEL),$(BLOB_VENDOR_KVER))
+BLOB_DIR_USE := $(BLOB_DIR)
+else
+BLOB_DIR_USE := $(BLOB_DIR)/relinkable
+
+quiet_cmd_blob_relink = OBJCOPY $@
+      cmd_blob_relink = mkdir -p $(dir $@) && \
+	$(OBJCOPY) --strip-debug \
+		--rename-section .gnu.linkonce.this_module=.data.vendor_this_module \
+		--weaken-symbol=__this_module \
+		--remove-section=.modinfo --remove-section=.note.Linux \
+		$< $@
+
+$(obj)/$(BLOB_DIR_USE)/%.o: $(src)/$(BLOB_DIR)/%.o FORCE
+	$(call if_changed,blob_relink)
+
+targets += $(patsubst $(src)/$(BLOB_DIR)/%,$(BLOB_DIR_USE)/%, \
+	$(wildcard $(src)/$(BLOB_DIR)/*.o))
+endif

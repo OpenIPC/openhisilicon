@@ -58,7 +58,12 @@ $(PREFIX)himedia-objs := \
 obj-m += $(PREFIX)himedia.o
 
 # --- Blob modules (pre-built .o + init wrapper) ---
-AV100_BLOB_DIR = obj/hi3516av100
+# The blobs are finished 4.9.37 .ko files; on any other kernel they link from
+# relinkable copies without the SDK kernel's struct module (blob_relink.kbuild).
+BLOB_DIR = obj/hi3516av100
+BLOB_VENDOR_KVER = 4.9.37
+include $(src)/blob_relink.kbuild
+AV100_BLOB_DIR = $(BLOB_DIR_USE)
 AV100_INIT_DIR = init/hi3516av100
 
 $(PREFIX)base-objs   := $(AV100_BLOB_DIR)/hi3516a_base.o   $(AV100_INIT_DIR)/base_init.o
