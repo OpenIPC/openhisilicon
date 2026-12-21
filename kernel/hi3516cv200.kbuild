@@ -69,10 +69,10 @@ $(PREFIX)sys_config-objs := sys_config/hi3516cv200/sys_config.o
 obj-m += $(PREFIX)sys_config.o
 
 # --- Blob modules (pre-built .o + init wrapper) ---
-# The blobs are finished 4.9 .ko files; on any other kernel they link from
+# The blobs are finished 4.9.37 .ko files; on any other kernel they link from
 # relinkable copies without the SDK kernel's struct module (blob_relink.kbuild).
 BLOB_DIR = obj/hi3516cv200
-BLOB_VENDOR_KVER = 4.9
+BLOB_VENDOR_KVER = 4.9.37
 include $(src)/blob_relink.kbuild
 CV200_BLOB_DIR = $(BLOB_DIR_USE)
 CV200_INIT_DIR = init/hi3516cv200

@@ -82,10 +82,10 @@ $(PREFIX)v3a_shim-objs := osal_v3a_shim/v3a_shim.o
 obj-m += $(PREFIX)v3a_shim.o
 
 # --- Blob modules (pre-built .o + init wrapper) ---
-# The blobs are finished 3.18 .ko files; on any other kernel they link from
+# The blobs are finished 3.18.20 .ko files; on any other kernel they link from
 # relinkable copies without the SDK kernel's struct module (blob_relink.kbuild).
 BLOB_DIR = obj/hi3519v101
-BLOB_VENDOR_KVER = 3.18
+BLOB_VENDOR_KVER = 3.18.20
 include $(src)/blob_relink.kbuild
 V101_BLOB_DIR = $(BLOB_DIR_USE)
 V101_INIT_DIR = init/hi3519v101

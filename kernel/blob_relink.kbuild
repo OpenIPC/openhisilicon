@@ -6,7 +6,8 @@
 # hi3516cv200 and hi3516av100 4.9, hi3519v101 3.18). Set first:
 #
 #   BLOB_DIR          obj/<chiparch>, the tracked blobs
-#   BLOB_VENDOR_KVER  <version>.<patchlevel> of the SDK kernel, e.g. 4.9
+#   BLOB_VENDOR_KVER  the SDK kernel's exact version, e.g. 4.9.37 (any other
+#                     kernel, even another 4.9.x, gets the relinkable copies)
 #
 # and use $(BLOB_DIR_USE) in every <mod>-objs afterwards.
 #
@@ -38,7 +39,7 @@
 #     but a reminder that the vendor struct module has decided what runs).
 # In QEMU, a hi3516cv200_lite build loaded 4 modules instead of 30.
 
-ifeq ($(VERSION).$(PATCHLEVEL),$(BLOB_VENDOR_KVER))
+ifeq ($(VERSION).$(PATCHLEVEL).$(SUBLEVEL),$(BLOB_VENDOR_KVER))
 BLOB_DIR_USE := $(BLOB_DIR)
 else
 BLOB_DIR_USE := $(BLOB_DIR)/relinkable
