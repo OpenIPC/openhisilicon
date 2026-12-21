@@ -2584,13 +2584,13 @@ static int ISP_close(struct inode * inode, struct file * file)
 }
 
 #ifdef CONFIG_HISI_SNAPSHOT_BOOT
-static HI_S32 ISP_Freeze(UMAP_DEVICE_S *pdev)
+static HI_S32 ISP_Freeze(struct himedia_device *pdev)
 {
     printk(KERN_DEBUG "%s %d\n", __func__, __LINE__);
     return HI_SUCCESS;
 }
 
-static HI_S32 ISP_Restore(UMAP_DEVICE_S *pdev)
+static HI_S32 ISP_Restore(struct himedia_device *pdev)
 {
     HI_U32 u32VicapIntMask;
 
@@ -2617,12 +2617,12 @@ static HI_S32 ISP_Restore(UMAP_DEVICE_S *pdev)
     return HI_SUCCESS;
 }
 #else
-static HI_S32 ISP_Freeze(UMAP_DEVICE_S *pdev)
+static HI_S32 ISP_Freeze(struct himedia_device *pdev)
 {
     return HI_SUCCESS;
 }
 
-static HI_S32 ISP_Restore(UMAP_DEVICE_S *pdev)
+static HI_S32 ISP_Restore(struct himedia_device *pdev)
 {
     return HI_SUCCESS;
 }

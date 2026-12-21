@@ -8,6 +8,10 @@
 #   BLOB_DIR          obj/<chiparch>, the tracked blobs
 #   BLOB_VENDOR_KVER  the SDK kernel's exact version, e.g. 4.9.37 (any other
 #                     kernel, even another 4.9.x, gets the relinkable copies)
+#   BLOB_REDEFINE     optional: kernel symbols whose callers in the blobs
+#                     must call hi49_<symbol> instead, because the call
+#                     passes a structure whose layout changed (see
+#                     osal_v2_shim/abi49.c)
 #
 # and use $(BLOB_DIR_USE) in every <mod>-objs afterwards.
 #
@@ -27,6 +31,14 @@
 # wrapper's MODULE_LICENSE and the kernel's vermagic. __param is untouched.
 # --strip-debug because hi3516a_pm.o's DWARF relocates against the .modinfo
 # section symbol, and objcopy will not drop a section something refers to.
+# The blobs' own __ksymtab is dropped too: its 8-byte 4.9 struct
+# kernel_symbol entries would sit among the 12-byte modern ones the
+# wrappers' EXPORT_SYMBOLs produce, and the kernel misreads the table
+# ("module uses symbol ... from namespace <garbage>"). Every wrapper
+# re-exports its blob's symbols.
+# The blobs' .pv_table (ARM's list of inlined __pa/__va sites to patch) is
+# absolute before 5.11 and self-relative after; scripts/pv_table_rel32.py
+# converts it (a no-op for blobs without one).
 #
 # On the SDK kernel itself (the _lite boards) the tracked blobs link as they
 # always have. Rewriting them there too was tried in #334 and reverted:
@@ -50,7 +62,10 @@ quiet_cmd_blob_relink = OBJCOPY $@
 		--rename-section .gnu.linkonce.this_module=.data.vendor_this_module \
 		--weaken-symbol=__this_module \
 		--remove-section=.modinfo --remove-section=.note.Linux \
-		$< $@
+		--remove-section='__ksymtab*' --remove-section='.rel__ksymtab*' \
+		$(foreach s,$(BLOB_REDEFINE),--redefine-sym $(s)=hi49_$(s)) \
+		$< $@ && \
+	python3 $(src)/../scripts/pv_table_rel32.py $@
 
 $(obj)/$(BLOB_DIR_USE)/%.o: $(src)/$(BLOB_DIR)/%.o FORCE
 	$(call if_changed,blob_relink)
