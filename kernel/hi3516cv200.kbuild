@@ -50,6 +50,11 @@ CFLAGS_osal_v2_shim/cv200_shim.o := \
 	-D_cond_resched=__v2_shim_cond_resched_unused_inline \
 	-Djiffies_to_msecs=__v2_shim_jiffies_to_msecs_unused_inline
 $(PREFIX)v2_shim-objs := osal_v2_shim/cv200_shim.o osal_v2_shim/abi49.o osal_v2_shim/abi49_uaccess.o
+# The modules linked from vendor blobs, for abi49.c to tell a blob's 4.9
+# file_operations from a source module's native ones when both arrive
+# through base's CMPI_RegisterDevice(). Computed from every <mod>-objs that
+# draws on $(CV200_BLOB_DIR); expanded at compile time, after all of them.
+CFLAGS_osal_v2_shim/abi49.o = -DHI49_BLOB_MODULES='" $(foreach v,$(filter %-objs,$(.VARIABLES)),$(if $(findstring $(CV200_BLOB_DIR)/,$($(v))),$(v:-objs=))) "'
 obj-m += $(PREFIX)v2_shim.o
 
 # --- MMZ module (source, STANDALONE) ---
@@ -76,7 +81,9 @@ BLOB_VENDOR_KVER = 4.9.37
 # Calls that hand the kernel a 4.9-layout structure (osal_v2_shim/abi49.c)
 BLOB_REDEFINE = remap_pfn_range misc_register misc_deregister \
 	init_timer_key add_timer del_timer __tasklet_schedule queue_work_on \
-	proc_create_data arm_copy_from_user arm_copy_to_user __get_user_1
+	proc_create_data arm_copy_from_user arm_copy_to_user __get_user_1 \
+	himedia_register himedia_unregister \
+	himedia_platform_driver_register himedia_platform_driver_unregister
 include $(src)/blob_relink.kbuild
 CV200_BLOB_DIR = $(BLOB_DIR_USE)
 CV200_INIT_DIR = init/hi3516cv200

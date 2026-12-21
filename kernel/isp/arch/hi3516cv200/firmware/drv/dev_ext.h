@@ -123,7 +123,32 @@
 #define UMAP_DEVNAME_PCIVFMW_BASE   MPP_MOD_PCIVFMW
 
 
+#include <linux/version.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
+/*
+ * CMPI_RegisterDevice() is in open_base, a 4.9 vendor blob: it reads the
+ * device with 4.9's struct himedia_device layout, whose struct device is 344
+ * bytes (owner/fops/drvops at +392/+396/+400). Build ours that way; base's
+ * himedia_register() call reaches osal_v2_shim/abi49.c, which registers a
+ * native copy and leaves these (native) fops alone.
+ */
+typedef struct {
+	struct list_head list;
+	char devfs_name[32];
+	unsigned int minor;
+	u64 abi49_device[344 / 8];	/* 4.9 struct device, never touched */
+	struct module *owner;
+	const struct file_operations *fops;
+	struct himedia_ops *drvops;
+	void *driver;
+} UMAP_DEVICE_S, *PTR_UMAP_DEVICE_S;
+#ifndef CONFIG_64BIT
+_Static_assert(offsetof(UMAP_DEVICE_S, owner) == 392,
+	       "UMAP_DEVICE_S must keep 4.9's struct himedia_device layout");
+#endif
+#else
 typedef struct himedia_device UMAP_DEVICE_S, *PTR_UMAP_DEVICE_S;
+#endif
 
 extern HI_S32  CMPI_RegisterDevice(UMAP_DEVICE_S *umapd);
 extern HI_VOID CMPI_UnRegisterDevice(UMAP_DEVICE_S *umapd);

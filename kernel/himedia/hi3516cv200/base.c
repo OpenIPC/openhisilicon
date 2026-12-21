@@ -355,43 +355,26 @@ void himedia_bus_exit(void)
 
 static void himedia_device_release(struct device *dev)
 {
-#ifdef HIMEDIA_ABI49
-	kfree(container_of(dev, struct himedia_shadow, device));
-#endif
+	//struct himedia_device *pdev = to_himedia_device(dev);
+    //printk("dev:%s releasing...\n", pdev->devfs_name);
 }
 
 
 int himedia_device_register(struct himedia_device *pdev)
 {
-	struct device *dev;
-	int ret;
+	dev_set_name(&pdev->device, "%s", pdev->devfs_name);
 
-#ifdef HIMEDIA_ABI49
-	struct himedia_shadow *shadow = kzalloc(sizeof(*shadow), GFP_KERNEL);
-
-	if (!shadow)
-		return -ENOMEM;
-	shadow->himedia = pdev;
-	pdev->dev49.shadow = shadow;
-#endif
-	dev = himedia_dev(pdev);
-	dev_set_name(dev, "%s", pdev->devfs_name);
-	dev->devt    = MKDEV(HIMEDIA_DEVICE_MAJOR, pdev->minor);
-	dev->release = himedia_device_release;
-	dev->bus     = &himedia_bus_type;
-
-	ret = device_register(dev);
-#ifdef HIMEDIA_ABI49
-	if (ret)
-		put_device(dev);	/* frees the shadow through ->release */
-#endif
-	return ret;
+    pdev->device.devt    = MKDEV(HIMEDIA_DEVICE_MAJOR, pdev->minor);
+	pdev->device.release = himedia_device_release;
+	pdev->device.bus     = &himedia_bus_type;
+	
+	return device_register(&pdev->device);
 }
 
 
 void himedia_device_unregister(struct himedia_device *pdev)
 {
-	device_unregister(himedia_dev(pdev));
+	device_unregister(&pdev->device);
 }
 
 

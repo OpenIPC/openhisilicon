@@ -9,16 +9,6 @@
 #define HIMEDIA_DEVICE_MAJOR  218
 #define HIMEDIA_DYNAMIC_MINOR 255
 
-/*
- * On kernels other than the SDK's 4.9 the blobs still use 4.9's
- * struct himedia_device layout and 4.9 file_operations; see
- * osal_v2_shim/abi49.c. Never on the _lite (4.9) build.
- */
-#include <linux/version.h>
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
-#define HIMEDIA_ABI49 1
-#endif
-
 struct himedia_device;
 
 struct himedia_ops {
@@ -67,20 +57,7 @@ struct himedia_device  {
 
 	unsigned int minor;
 
-#ifdef HIMEDIA_ABI49
-    /*
-     * The cv200 blobs were built against 4.9, where struct device is 344
-     * bytes and 8-aligned, so they find owner/fops/drvops at +392/+396/+400.
-     * The real (larger) device lives in struct himedia_shadow; this area
-     * keeps the 4.9 layout and holds the pointer to it.
-     */
-    union {
-        u64 abi49[344 / 8];
-        struct himedia_shadow *shadow;
-    } dev49;
-#else
     struct device device;
-#endif
 
 	struct module *owner;
 
@@ -93,19 +70,8 @@ struct himedia_device  {
 };
 
 
-#ifdef HIMEDIA_ABI49
-struct himedia_shadow {
-	struct device device;
-	struct himedia_device *himedia;
-};
-#define himedia_dev(pdev) (&(pdev)->dev49.shadow->device)
-#define to_himedia_device(dev) \
-    (container_of((dev), struct himedia_shadow, device)->himedia)
-#else
-#define himedia_dev(pdev) (&(pdev)->device)
 #define to_himedia_device(dev) \
     container_of((dev), struct himedia_device, device)
-#endif
 
 int himedia_register(struct himedia_device *pdev);
 
