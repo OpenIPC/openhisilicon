@@ -42,7 +42,9 @@
  *     misc_deregister, init_timer_key, add_timer, del_timer,
  *     __tasklet_schedule, queue_work_on, proc_create_data,
  *     himedia_register/unregister,
- *     himedia_platform_driver_register/unregister, and the raw
+ *     himedia_platform_driver_register/unregister,
+ *     request_threaded_irq/free_irq (to run handlers with a 4.9
+ *     thread_info, see hi49_ti_enter()), and the raw
  *     user-access entry points arm_copy_{from,to}_user and __get_user_1
  *     (the SDK kernel had software PAN off, so the blobs never open user
  *     access). Timers and
@@ -75,6 +77,7 @@
 #include <linux/proc_fs.h>
 #include <linux/sysctl.h>
 #include <linux/uaccess.h>
+#include <linux/mm_types.h>
 #include "abi49.h"
 #include "himedia.h"
 
@@ -163,6 +166,52 @@ typedef ssize_t (*write49_t)(void *file49, const char __user *buf, size_t n,
 			     loff_t *pos);
 typedef loff_t (*llseek49_t)(void *file49, loff_t off, int whence);
 
+/* ---- thread_info ------------------------------------------------------ */
+
+/*
+ * 4.9's current_thread_info() is "sp & ~(THREAD_SIZE - 1)", and the blobs
+ * inline it: preempt_count (+4) for in_atomic() choices of gfp flags,
+ * addr_limit (+8) in every inlined access_ok(), task (+12) for current.
+ * 7.0 ARM has THREAD_INFO_IN_TASK, so the bottom of the stack holds only
+ * STACK_END_MAGIC (at +0, left alone): the blobs read stack garbage, and
+ * in_atomic() reports process context even in IRQ handlers. Every entry
+ * into blob code this file controls writes the fields first; 4.9 was
+ * PREEMPT_NONE, so 0 on a task stack is what the blobs always saw there.
+ *
+ * current: the one blob use is sys's SYS_VirtToPhys (a SYS ioctl), which
+ * walks current->mm->pgd at 4.9 offsets (task +316, mm +32; 7.0 has them
+ * at +1032 and +24). So task points at a fake one, the stack bottom itself:
+ * its +316 points to a fake mm at +320 whose pgd (+352) is the real one.
+ * ARM's non-LPAE page tables did not change, so the blob's walk is valid.
+ * The 4.9 blobs never hand current to the kernel (their wait_event*() go
+ * through prepare_to_wait_event()), unlike cv100's; see abi30.c.
+ */
+#define TI49_PREEMPT		4
+#define TI49_ADDR_LIMIT		8
+#define TI49_TASK		12
+#define TASK49_MM		316
+#define FAKE49_MM		320
+#define MM49_PGD		32
+
+static void hi49_ti_enter(unsigned int preempt)
+{
+	unsigned long sp;
+	char *bottom;
+
+	asm volatile("mov %0, sp" : "=r"(sp));
+	bottom = (char *)(sp & ~(THREAD_SIZE - 1));
+	*(u32 *)(bottom + TI49_PREEMPT) = preempt;
+	*(u32 *)(bottom + TI49_ADDR_LIMIT) = TASK_SIZE;
+	*(void **)(bottom + TI49_TASK) = bottom;	/* the fake task */
+	*(void **)(bottom + TASK49_MM) = bottom + FAKE49_MM;
+	*(void **)(bottom + FAKE49_MM + MM49_PGD) =
+		current->mm ? current->mm->pgd : NULL;
+}
+
+#define HI49_ENTER()		hi49_ti_enter(0)
+#define HI49_ENTER_IRQ()	hi49_ti_enter(HARDIRQ_OFFSET)
+#define HI49_ENTER_BH()		hi49_ti_enter(SOFTIRQ_OFFSET)
+
 /* ---- file operations -------------------------------------------------- */
 
 struct hi49_bridge {
@@ -207,6 +256,7 @@ static int hi49_open(struct inode *inode, struct file *file)
 	void *misc49 = NULL;
 	int ret;
 
+	HI49_ENTER();
 	/* misc_open() left our struct miscdevice here; 4.9's left the blob's. */
 	if (file->private_data) {
 		mutex_lock(&hi49_lock);
@@ -227,6 +277,7 @@ static int hi49_open(struct inode *inode, struct file *file)
 	U32_49(hf->file49, FILE49_F_COUNT) = 1;
 	U32_49(hf->file49, FILE49_F_MODE) = (__force u32)file->f_mode;
 	PTR49(hf->file49, FILE49_PRIVATE_DATA) = misc49;
+	HI49_ENTER();
 	hi49_sync_in(hf, file);
 	file->private_data = hf;
 
@@ -247,6 +298,7 @@ static int hi49_release(struct inode *inode, struct file *file)
 	open49_t release49 = PTR49(hf->fops49, FOPS49_RELEASE);
 	int ret = 0;
 
+	HI49_ENTER();
 	if (release49)
 		ret = release49(hf->inode49, hf->file49);
 	kfree(hf);
@@ -258,6 +310,7 @@ static long hi49_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	struct hi49_file *hf = file->private_data;
 	ioctl49_t ioctl49 = PTR49(hf->fops49, FOPS49_UNLOCKED_IOCTL);
 
+	HI49_ENTER();
 	hi49_sync_in(hf, file);
 	return ioctl49(hf->file49, cmd, arg);
 }
@@ -268,6 +321,7 @@ static ssize_t hi49_read(struct file *file, char __user *buf, size_t n,
 	struct hi49_file *hf = file->private_data;
 	read49_t read49 = PTR49(hf->fops49, FOPS49_READ);
 
+	HI49_ENTER();
 	hi49_sync_in(hf, file);
 	return read49(hf->file49, buf, n, pos);
 }
@@ -278,6 +332,7 @@ static ssize_t hi49_write(struct file *file, const char __user *buf,
 	struct hi49_file *hf = file->private_data;
 	write49_t write49 = PTR49(hf->fops49, FOPS49_WRITE);
 
+	HI49_ENTER();
 	hi49_sync_in(hf, file);
 	return write49(hf->file49, buf, n, pos);
 }
@@ -288,6 +343,7 @@ static loff_t hi49_llseek(struct file *file, loff_t off, int whence)
 	llseek49_t llseek49 = PTR49(hf->fops49, FOPS49_LLSEEK);
 	loff_t ret;
 
+	HI49_ENTER();
 	hi49_sync_in(hf, file);
 	ret = llseek49(hf->file49, off, whence);
 	if (ret >= 0)
@@ -320,6 +376,7 @@ static __poll_t hi49_poll(struct file *file, poll_table *pt)
 	poll49_t poll49 = PTR49(hf->fops49, FOPS49_POLL);
 	struct hi49_pt h;
 
+	HI49_ENTER();
 	hi49_sync_in(hf, file);
 	if (!pt || !pt->_qproc)
 		return (__force __poll_t)poll49(hf->file49, pt);
@@ -354,6 +411,7 @@ static int hi49_mmap(struct file *file, struct vm_area_struct *vma)
 	PTR49(h.vma49, VMA49_VM_FILE) = hf->file49;
 	PTR49(h.vma49, VMA49_VM_PRIVATE_DATA) = vma->vm_private_data;
 
+	HI49_ENTER();
 	hi49_sync_in(hf, file);
 	ret = mmap49(hf->file49, h.vma49);
 	if (PTR49(h.vma49, VMA49_VM_OPS))
@@ -704,6 +762,7 @@ static void hi49_timer_fn(struct timer_list *t)
 	void (*fn)(unsigned long) = PTR49(h->timer49, TIMER49_FUNCTION);
 
 	PTR49(h->timer49, TIMER49_PENDING) = NULL;
+	HI49_ENTER_BH();
 	fn(U32_49(h->timer49, TIMER49_DATA));
 }
 
@@ -773,6 +832,7 @@ static void hi49_tasklet_fn(unsigned long arg)
 
 	/* the blob's inline tasklet_schedule() set this on its own copy */
 	clear_bit(TASKLET_STATE_SCHED, AT(h->tasklet49, TASKLET49_STATE));
+	HI49_ENTER_BH();
 	fn(U32_49(h->tasklet49, TASKLET49_DATA));
 }
 
@@ -948,14 +1008,152 @@ gfp_t hi49_gfp(u32 flags49)
 
 /* ---- work items ------------------------------------------------------- */
 
+struct hi49_work {
+	struct list_head node;
+	struct work_struct *work;
+	work_func_t fn;
+};
+
+static LIST_HEAD(hi49_works);
+
+/* the blob's work function, run with a 4.9 thread_info */
+static void hi49_work_tramp(struct work_struct *work)
+{
+	struct hi49_work *h;
+	work_func_t fn = NULL;
+	unsigned long flags;
+
+	spin_lock_irqsave(&hi49_timer_lock, flags);
+	list_for_each_entry(h, &hi49_works, node)
+		if (h->work == work)
+			fn = h->fn;
+	spin_unlock_irqrestore(&hi49_timer_lock, flags);
+	HI49_ENTER();
+	if (fn)
+		fn(work);
+}
+
 bool hi49_queue_work_on(int cpu, struct workqueue_struct *wq,
 			struct work_struct *work)
 {
+	struct hi49_work *h;
+	unsigned long flags;
+
 	/* 4.9's INIT_WORK() left its own "no pool" value; 7.0 would read it
 	 * as a disabled work item and never queue it. */
 	atomic_long_cmpxchg(&work->data, WORK49_NO_POOL, WORK_STRUCT_NO_POOL);
+	if (work->func != hi49_work_tramp) {
+		spin_lock_irqsave(&hi49_timer_lock, flags);
+		list_for_each_entry(h, &hi49_works, node)
+			if (h->work == work)
+				goto found;
+		h = kzalloc(sizeof(*h), GFP_ATOMIC);
+		if (h) {
+			h->work = work;
+			list_add(&h->node, &hi49_works);
+found:
+			h->fn = work->func;
+			work->func = hi49_work_tramp;
+		}
+		spin_unlock_irqrestore(&hi49_timer_lock, flags);
+	}
 	return queue_work_on(cpu, wq, work);
 }
 EXPORT_SYMBOL(hi49_queue_work_on);
+
+/* ---- IRQs ------------------------------------------------------------- */
+
+struct hi49_irq {
+	struct list_head node;
+	unsigned int irq;
+	void *dev;
+	irq_handler_t handler, thread_fn;
+};
+
+static LIST_HEAD(hi49_irqs);
+
+static irqreturn_t hi49_irq_tramp(int irq, void *arg)
+{
+	struct hi49_irq *h = arg;
+
+	HI49_ENTER_IRQ();
+	return h->handler(irq, h->dev);
+}
+
+static irqreturn_t hi49_irq_thread_tramp(int irq, void *arg)
+{
+	struct hi49_irq *h = arg;
+
+	HI49_ENTER();
+	return h->thread_fn(irq, h->dev);
+}
+
+int hi49_request_threaded_irq(unsigned int irq, irq_handler_t handler,
+			      irq_handler_t thread_fn, unsigned long flags,
+			      const char *name, void *dev)
+{
+	struct hi49_irq *h = kzalloc(sizeof(*h), GFP_KERNEL);
+	int ret;
+
+	if (!h)
+		return -ENOMEM;
+	h->irq = irq;
+	h->dev = dev;
+	h->handler = handler;
+	h->thread_fn = thread_fn;
+	ret = request_threaded_irq(irq, handler ? hi49_irq_tramp : NULL,
+				   thread_fn ? hi49_irq_thread_tramp : NULL,
+				   flags, name, h);
+	if (ret) {
+		kfree(h);
+		return ret;
+	}
+	mutex_lock(&hi49_lock);
+	list_add(&h->node, &hi49_irqs);
+	mutex_unlock(&hi49_lock);
+	return 0;
+}
+EXPORT_SYMBOL(hi49_request_threaded_irq);
+
+const void *hi49_free_irq(unsigned int irq, void *dev)
+{
+	struct hi49_irq *h, *found = NULL;
+	const void *ret = NULL;
+
+	mutex_lock(&hi49_lock);
+	list_for_each_entry(h, &hi49_irqs, node)
+		if (h->irq == irq && h->dev == dev) {
+			found = h;
+			list_del(&h->node);
+			break;
+		}
+	mutex_unlock(&hi49_lock);
+	if (found) {
+		ret = free_irq(irq, found);
+		kfree(found);
+	}
+	return ret;
+}
+EXPORT_SYMBOL(hi49_free_irq);
+
+/* ---- module init ------------------------------------------------------ */
+
+/* a blob module's init runs in the insmod task right after COMING */
+static int hi49_module_notify(struct notifier_block *nb, unsigned long state,
+			      void *data)
+{
+	if (state == MODULE_STATE_COMING && hi49_is_blob(data))
+		HI49_ENTER();
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block hi49_module_nb = {
+	.notifier_call = hi49_module_notify,
+};
+
+int hi49_init(void)
+{
+	return register_module_notifier(&hi49_module_nb);
+}
 
 #endif /* >= 5.0 */

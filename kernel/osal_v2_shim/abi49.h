@@ -15,4 +15,7 @@ struct ctl_table_header;
 struct ctl_table_header *hi49_register_sysctl(const char *path,
 					      const void *table49);
 
+/* Register the module notifier (4.9 thread_info for blob init). */
+int hi49_init(void);
+
 #endif

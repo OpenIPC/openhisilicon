@@ -425,6 +425,10 @@ EXPORT_SYMBOL(sched_setscheduler);
 static int __init v2_shim_init(void)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
+	int ret = hi49_init();	/* 4.9 thread_info for blob module init */
+
+	if (ret)
+		return ret;
 	pr_info("cv200 V2 OSAL shim: ready "
 		"(do_gettimeofday, register_sysctl_table/paths, "
 		"init_timer_key, strlcpy, _cond_resched, __kmalloc, "
