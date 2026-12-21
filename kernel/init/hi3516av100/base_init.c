@@ -81,61 +81,22 @@ unsigned int vb_force_exit;
 EXPORT_SYMBOL(vb_force_exit);
 module_param(vb_force_exit, uint, S_IRUGO);
 
-/******* create node  /proc/sys/dev/debug/proc_message_enable ************/
-static struct ctl_table comm_eproc_table[] = {
-	{ .procname = "proc_message_enable",
-	  .data = &g_proc_enable,
-	  .maxlen = sizeof(g_proc_enable),
-	  .mode = 0644,
-	  .proc_handler = proc_dointvec },
-#ifndef COMPAT_NO_SYSCTL_TABLE
-	{}
-#endif
-};
-
-#ifndef COMPAT_NO_SYSCTL_TABLE
-/* Pre-6.6: build nested ctl_table tree via .child. Removed in 6.6 —
- * register_sysctl() takes the path string directly. */
-static struct ctl_table comm_dir_table[] = {
-	{ .procname = "debug", .mode = 0555, .child = comm_eproc_table },
-	{}
-};
-
-static struct ctl_table comm_parent_tbl[] = {
-	{ .procname = "dev", .mode = 0555, .child = comm_dir_table },
-	{}
-};
-#endif
-
-static struct ctl_table_header *comm_eproc_tbl_head;
-
+/*
+ * No sysctl here: the blob's own init registers
+ * /proc/sys/dev/debug/proc_message_enable (COMM_init_proc_ctrl). This wrapper
+ * used to register it a second time. On the SDK kernel that never ran -- the
+ * blob's struct module points .init straight at the blob -- but with the
+ * relinkable blobs (blob_relink.kbuild) this init runs, and the duplicate
+ * made register_sysctl_table() fail and open_base refuse to load (#334).
+ */
 static int __init base_mod_init(void)
 {
-	int ret;
-
-	ret = _av100_hi3516a_base_init();
-	if (ret)
-		return ret;
-
-#ifdef COMPAT_NO_SYSCTL_TABLE
-	comm_eproc_tbl_head = compat_register_sysctl("dev/debug", comm_eproc_table);
-#else
-	comm_eproc_tbl_head = register_sysctl_table(comm_parent_tbl);
-#endif
-	if (!comm_eproc_tbl_head) {
-		_av100_hi3516a_base_exit();
-		return -ENOMEM;
-	}
-	return 0;
+	return _av100_hi3516a_base_init();
 }
-
 static void __exit base_mod_exit(void)
 {
-	if (comm_eproc_tbl_head)
-		unregister_sysctl_table(comm_eproc_tbl_head);
 	_av100_hi3516a_base_exit();
 }
-
 module_init(base_mod_init);
 module_exit(base_mod_exit);
 MODULE_LICENSE("GPL");
