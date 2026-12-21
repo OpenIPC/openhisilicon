@@ -76,6 +76,7 @@
 #include <linux/proc_fs.h>    /* pde_data */
 #include <linux/vmalloc.h>    /* vmalloc_noprof */
 #include <linux/device.h>     /* dev_vprintk_emit */
+#include "abi49.h"           /* hi49_gfp: blobs pass 4.9 gfp_t values */
 #include <stdarg.h>           /* va_list, va_start, va_end (vprintk wrapper) */
 
 /* Now that headers are processed, restore the legacy names so our own
@@ -137,14 +138,8 @@ EXPORT_SYMBOL(do_gettimeofday);
 
 struct ctl_table_header *register_sysctl_table(struct ctl_table *table)
 {
-	int count = 0;
-	while (table[count].procname)
-		count++;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
-	return register_sysctl_sz("hisi", table, count);
-#else
-	return register_sysctl("hisi", table);
-#endif
+	/* table is the blob's 4.9 tree, .child links and all */
+	return hi49_register_sysctl("", table);
 }
 EXPORT_SYMBOL(register_sysctl_table);
 
@@ -215,7 +210,7 @@ EXPORT_SYMBOL(_cond_resched);
 
 void *__v2_shim_kmalloc(size_t size, gfp_t flags)
 {
-	return __kmalloc_noprof(size, flags);
+	return __kmalloc_noprof(size, hi49_gfp((__force u32)flags));
 }
 #undef __kmalloc
 extern void *__kmalloc(size_t size, gfp_t flags)
@@ -230,7 +225,7 @@ EXPORT_SYMBOL(__kmalloc);
 
 void *__v2_shim_kmem_cache_alloc(struct kmem_cache *s, gfp_t flags)
 {
-	return kmem_cache_alloc_noprof(s, flags);
+	return kmem_cache_alloc_noprof(s, hi49_gfp((__force u32)flags));
 }
 #undef kmem_cache_alloc
 extern void *kmem_cache_alloc(struct kmem_cache *s, gfp_t flags)
@@ -301,14 +296,20 @@ struct ctl_path {
 struct ctl_table_header *register_sysctl_paths(const struct ctl_path *path,
 					       struct ctl_table *table)
 {
-	int count = 0;
-	while (table[count].procname)
-		count++;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
-	return register_sysctl_sz("hisi", table, count);
-#else
-	return register_sysctl("hisi", table);
-#endif
+	struct ctl_table_header *h;
+	char *p = kstrdup("", GFP_KERNEL), *q;
+
+	for (; p && path->procname; path++) {
+		q = *p ? kasprintf(GFP_KERNEL, "%s/%s", p, path->procname)
+		       : kstrdup(path->procname, GFP_KERNEL);
+		kfree(p);
+		p = q;
+	}
+	if (!p)
+		return NULL;
+	h = hi49_register_sysctl(p, table);	/* the blob's 4.9 table */
+	kfree(p);
+	return h;
 }
 EXPORT_SYMBOL(register_sysctl_paths);
 

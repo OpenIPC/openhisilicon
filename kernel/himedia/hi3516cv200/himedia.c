@@ -24,6 +24,14 @@
 
 #include "base.h"
 
+#ifdef HIMEDIA_ABI49
+#include "../../osal_v2_shim/abi49.h"
+/* c->fops is the blob's 4.9 file_operations; hand the kernel a modern one */
+#define HIMEDIA_FOPS(c) hi49_fops((c)->fops)
+#else
+#define HIMEDIA_FOPS(c) ((c)->fops)
+#endif
+
 static LIST_HEAD(himedia_list);
 static DEFINE_MUTEX(himedia_sem);
 
@@ -44,7 +52,7 @@ static int himedia_open(struct inode * inode, struct file * file)
 
 	list_for_each_entry(c, &himedia_list, list) {
 		if (c->minor == minor) {
-			new_fops = fops_get(c->fops);
+			new_fops = fops_get(HIMEDIA_FOPS(c));
 			break;
 		}
 	}
@@ -56,7 +64,7 @@ static int himedia_open(struct inode * inode, struct file * file)
 
 		list_for_each_entry(c, &himedia_list, list) {
 			if (c->minor == minor) {
-				new_fops = fops_get(c->fops);
+				new_fops = fops_get(HIMEDIA_FOPS(c));
 				break;
 			}
 		}
@@ -227,13 +235,22 @@ EXPORT_SYMBOL(hi_sched_clock);
 
 int himedia_platform_driver_register(void *drv)
 {
+#ifdef HIMEDIA_ABI49
+    /* drv is a blob's 4.9 struct platform_driver */
+    return hi49_platform_driver_register(drv, THIS_MODULE);
+#else
     return __platform_driver_register((struct platform_driver *)drv, THIS_MODULE);
+#endif
 }
 EXPORT_SYMBOL(himedia_platform_driver_register);
 
 void himedia_platform_driver_unregister(void *drv)
 {
+#ifdef HIMEDIA_ABI49
+    hi49_platform_driver_unregister(drv);
+#else
     return platform_driver_unregister((struct platform_driver *)drv);
+#endif
 }
 EXPORT_SYMBOL(himedia_platform_driver_unregister);
 
