@@ -851,8 +851,10 @@ static GK_VOID cmos_inttime_update(VI_PIPE ViPipe, GK_U32 u32IntTime)
 	static GK_U32 u32LastShortIntTime = 0;
 	static GK_U32 u32ShortIntTime = 0;
 	static GK_U32 u32LongIntTime = 0;
+	static GK_U32 au32LastRHS1[ISP_MAX_PIPE_NUM] = { 0 };
 
 	GK_U32 u32RHS1 = 0;
+	GK_U32 u32MinSHR0;
 	GK_U32 u32SHR0 = 8872;
 	GK_U32 u32SHR1 = 18;
 
@@ -920,10 +922,14 @@ static GK_VOID cmos_inttime_update(VI_PIPE ViPipe, GK_U32 u32IntTime)
 						  u16ShortExpMod4;
 				}
 			}
-			if (u32SHR0 < (u32RHS1 + u32SHR1)) {
-				u32SHR0 = u32RHS1 + u32SHR1;
-			} else {
-			}
+			/* The long exposure must start at least 18 lines after
+			 * the short one's window closes, or the sensor gives
+			 * no short frame at all and everything bright merges
+			 * to black. While the short exposure shrinks that is
+			 * the previous frame's window, not only this one's. */
+			u32MinSHR0 = MAX(u32RHS1, au32LastRHS1[ViPipe]) + u32SHR1;
+			u32SHR0 = MAX(u32SHR0, u32MinSHR0);
+			au32LastRHS1[ViPipe] = u32RHS1;
 
 			pstSnsState->astRegsInfo[0].astI2cData[0].u32Data =
 				IMX335_LOW_8BITS(u32SHR0); // SHR0
@@ -1257,11 +1263,14 @@ static GK_VOID cmos_get_inttime_max(VI_PIPE ViPipe, GK_U16 u16ManRatioEnable,
 							u16LimitValue;
 					}
 
+					/* Step down towards the new limit.
+					 * Answering with the current exposure
+					 * held it there: after slow shutter
+					 * shortened the frame, AE went on asking
+					 * for more lines than the frame has. */
 					u32IntTimeMaxTmp =
-						pstSnsState->au32WDRIntTime[0];
-
-					u32LastIntTimeMaxTmp =
-						u32ShortTimeMinLimit;
+						u32LastIntTimeMaxTmp -
+						u16LimitValue;
 				}
 			}
 			u32IntTimeMaxTmp =
