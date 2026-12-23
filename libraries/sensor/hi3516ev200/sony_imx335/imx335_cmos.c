@@ -85,6 +85,8 @@ typedef struct IMX335_STATE_S {
 	GK_U32 u32BRL;
 	GK_U32 u32RHS1_MAX;
 	GK_U32 u32deltaRHS1;
+	GK_U32 u32LastRHS1; /* RHS1 of the previous frame, 0 = none yet */
+	GK_U32 u32LastIntTimeMax; /* last short exposure limit given to AE */
 } IMX335_STATE_S;
 
 IMX335_STATE_S g_astimx335State[ISP_MAX_PIPE_NUM] = { { 0 } };
@@ -853,6 +855,7 @@ static GK_VOID cmos_inttime_update(VI_PIPE ViPipe, GK_U32 u32IntTime)
 	static GK_U32 u32LongIntTime = 0;
 
 	GK_U32 u32RHS1 = 0;
+	GK_U32 u32MinSHR0;
 	GK_U32 u32SHR0 = 8872;
 	GK_U32 u32SHR1 = 18;
 
@@ -920,10 +923,16 @@ static GK_VOID cmos_inttime_update(VI_PIPE ViPipe, GK_U32 u32IntTime)
 						  u16ShortExpMod4;
 				}
 			}
-			if (u32SHR0 < (u32RHS1 + u32SHR1)) {
-				u32SHR0 = u32RHS1 + u32SHR1;
-			} else {
-			}
+			/* The long exposure must start at least 18 lines after
+			 * the short one's window closes, or the sensor gives
+			 * no short frame at all and everything bright merges
+			 * to black. While the short exposure shrinks that is
+			 * the previous frame's window, not only this one's. */
+			u32MinSHR0 = MAX(u32RHS1,
+					 g_astimx335State[ViPipe].u32LastRHS1) +
+				     u32SHR1;
+			u32SHR0 = MAX(u32SHR0, u32MinSHR0);
+			g_astimx335State[ViPipe].u32LastRHS1 = u32RHS1;
 
 			pstSnsState->astRegsInfo[0].astI2cData[0].u32Data =
 				IMX335_LOW_8BITS(u32SHR0); // SHR0
@@ -1080,7 +1089,7 @@ static GK_VOID cmos_get_inttime_max(VI_PIPE ViPipe, GK_U16 u16ManRatioEnable,
 	GK_U32 u32RatioTmp = 0x40;
 	GK_U32 u32ShortTimeMinLimit = 4;
 	GK_U32 u32delta;
-	static GK_U32 u32LastIntTimeMaxTmp = 4;
+	GK_U32 u32LastIntTimeMaxTmp;
 	GK_U16 u16LimitValue = 0;
 
 	ISP_SNS_STATE_S *pstSnsState = GK_NULL;
@@ -1091,6 +1100,10 @@ static GK_VOID cmos_get_inttime_max(VI_PIPE ViPipe, GK_U16 u16ManRatioEnable,
 	CMOS_CHECK_POINTER_VOID(pu32LFMaxIntTime);
 	IMX335_SENSOR_GET_CTX(ViPipe, pstSnsState);
 	CMOS_CHECK_POINTER_VOID(pstSnsState);
+
+	/* never below the minimum: also the start after a (re)init */
+	u32LastIntTimeMaxTmp = MAX(g_astimx335State[ViPipe].u32LastIntTimeMax,
+				   u32ShortTimeMinLimit);
 
 	if ((WDR_MODE_2To1_LINE == pstSnsState->enWDRMode)) {
 		/*
@@ -1142,7 +1155,8 @@ static GK_VOID cmos_get_inttime_max(VI_PIPE ViPipe, GK_U16 u16ManRatioEnable,
 					u32IntTimeMaxTmp;
 			au32IntTimeMax[0] = u32IntTimeMaxTmp;
 			au32IntTimeMin[0] = u32ShortTimeMinLimit;
-			u32LastIntTimeMaxTmp = u32ShortTimeMinLimit;
+			g_astimx335State[ViPipe].u32LastIntTimeMax =
+				u32ShortTimeMinLimit;
 			return;
 		} else if (ISP_FSWDR_AUTO_LONG_FRAME_MODE ==
 			   genFSWDRMode[ViPipe]) {
@@ -1159,7 +1173,8 @@ static GK_VOID cmos_get_inttime_max(VI_PIPE ViPipe, GK_U16 u16ManRatioEnable,
 						u32IntTimeMaxTmp;
 				au32IntTimeMax[0] = u32IntTimeMaxTmp;
 				au32IntTimeMin[0] = u32ShortTimeMinLimit;
-				u32LastIntTimeMaxTmp = u32ShortTimeMinLimit;
+				g_astimx335State[ViPipe].u32LastIntTimeMax =
+					u32ShortTimeMinLimit;
 			} else {
 				u32IntTimeMaxTmp0 =
 					((pstSnsState->au32FL[1] - 280 -
@@ -1215,7 +1230,8 @@ static GK_VOID cmos_get_inttime_max(VI_PIPE ViPipe, GK_U16 u16ManRatioEnable,
 				u32IntTimeMaxTmp = (0 == u32IntTimeMaxTmp) ?
 							   1 :
 							   u32IntTimeMaxTmp;
-				u32LastIntTimeMaxTmp = u32IntTimeMaxTmp;
+				g_astimx335State[ViPipe].u32LastIntTimeMax =
+					u32IntTimeMaxTmp;
 			}
 		} else {
 			u32IntTimeMaxTmp0 = ((pstSnsState->au32FL[1] - 280 -
@@ -1257,16 +1273,21 @@ static GK_VOID cmos_get_inttime_max(VI_PIPE ViPipe, GK_U16 u16ManRatioEnable,
 							u16LimitValue;
 					}
 
+					/* Step down towards the new limit.
+					 * Answering with the current exposure
+					 * held it there: after slow shutter
+					 * shortened the frame, AE went on asking
+					 * for more lines than the frame has. */
 					u32IntTimeMaxTmp =
-						pstSnsState->au32WDRIntTime[0];
-
-					u32LastIntTimeMaxTmp =
-						u32ShortTimeMinLimit;
+						MAX(u32LastIntTimeMaxTmp -
+							    u16LimitValue,
+						    u32ShortTimeMinLimit);
 				}
 			}
 			u32IntTimeMaxTmp =
 				(0 == u32IntTimeMaxTmp) ? 1 : u32IntTimeMaxTmp;
-			u32LastIntTimeMaxTmp = u32IntTimeMaxTmp;
+			g_astimx335State[ViPipe].u32LastIntTimeMax =
+				u32IntTimeMaxTmp;
 			*pu32LFMaxIntTime =
 				g_astimx335State[ViPipe].u32RHS1_MAX - 18;
 		}
@@ -1759,6 +1780,8 @@ static GK_S32 cmos_set_wdr_mode(VI_PIPE ViPipe, GK_U8 u8Mode)
 
 	memset(pstSnsState->au32WDRIntTime, 0,
 	       sizeof(pstSnsState->au32WDRIntTime));
+	g_astimx335State[ViPipe].u32LastRHS1 = 0;
+	g_astimx335State[ViPipe].u32LastIntTimeMax = 0;
 
 	return GK_SUCCESS;
 }
@@ -2036,6 +2059,8 @@ static GK_VOID sensor_global_init(VI_PIPE ViPipe)
 
 	memset(&pstSnsState->astRegsInfo[0], 0, sizeof(ISP_SNS_REGS_INFO_S));
 	memset(&pstSnsState->astRegsInfo[1], 0, sizeof(ISP_SNS_REGS_INFO_S));
+	g_astimx335State[ViPipe].u32LastRHS1 = 0;
+	g_astimx335State[ViPipe].u32LastIntTimeMax = 0;
 }
 
 static GK_S32
