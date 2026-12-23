@@ -403,26 +403,16 @@ make -C libraries/ivp_neo CC=arm-openipc-linux-musleabi-gcc
 
 ## CI
 
-Every push and PR runs **22 jobs**:
+A PR or push runs only the jobs its files need. [`.github/ci-select.py`](.github/ci-select.py) maps the changed paths to the chip families that build them: a sensor driver builds its family's boards, shared code (`kernel/compat`, `kernel/Kbuild`, anything it does not recognise) builds every board, and a docs change builds nothing. Every Monday, and on a manual run, everything runs. To see what a branch would run:
 
-**Build SDK** (8 platforms):
+```bash
+python3 .github/ci-select.py --diff origin/main HEAD >/dev/null
+```
 
-| Platform | Kernel | Generation |
-|---|---|---|
-| hi3516cv100_lite | 3.0.8 | V1 |
-| hi3516cv200_lite | 4.9.37 | V2 |
-| hi3516av100_lite | 4.9.37 | V2A |
-| hi3516cv300_lite | 3.18.20 | V3 |
-| hi3519v101_lite | 3.18.20 | V3A |
-| hi3516cv500_lite | 4.9.37 | V3.5 |
-| hi3516ev200_lite | 4.9.37 | V4 |
-| gk7205v200_lite | 4.9.37 | V4/Goke |
-
-Plus 3 mainline kernel builds for hi3516ev300_neo (6.6, 6.18, 7.0).
-
-**QEMU boot smoke-tests** (8 platforms): CV100, CV200, AV100, CV300, 3519V101, CV500, EV200, GK7205V200 — boots OpenIPC firmware under [qemu-hisilicon](https://github.com/OpenIPC/qemu-hisilicon) and verifies the kernel reaches userspace.
-
-**Library checks** (3 jobs): header syntax + ABI struct sizes, ARM cross-compile + symbol verification, QEMU IVE register regression.
+- **Build SDK** — one job per board, against the kernel OpenIPC firmware ships for it: vendor kernels, and mainline 7.0 for the `_neo` boards. The rows are the `BUILD` table in `ci-select.py`; add a family there.
+- **QEMU boot** — boots the published OpenIPC image under [qemu-hisilicon](https://github.com/OpenIPC/qemu-hisilicon) with its modules replaced by the ones the same run built, and checks that they load. The rows are the `BOOT` table.
+- **Library checks** — header syntax and ABI struct sizes, ARM cross-compile and symbol verification, sample builds, and QEMU register regressions for IVE and NNIE.
+- **CI result** — passes when every job that was started passed. This is the check to require on `main`: the others are not started on every change.
 
 [![Build Status](https://github.com/OpenIPC/openhisilicon/actions/workflows/build.yml/badge.svg)](https://github.com/OpenIPC/openhisilicon/actions/workflows/build.yml)
 
