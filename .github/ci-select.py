@@ -43,6 +43,21 @@ BUILD = [
     # exports (openhisilicon#275), so modpost's "undefined!" fails this row.
     dict(platform="hi3516cv6xx", board="hi3516cv6xx_ultimate",
          strict_symbols=True, qemu_machine="hi3516cv610"),
+    # strict_symbols on the rest of the vendor-kernel rows added together with
+    # the selection: each built clean, so an unresolved import is a regression.
+    dict(platform="gk7205v500", board="gk7205v500_lite", strict_symbols=True),
+    # The other prebuilt set of that family (XM_SET=V200).
+    dict(platform="gk7205v500", board="gk7201v200_lite", strict_symbols=True),
+    dict(platform="gk7206v100", board="gk7206v100_lite", strict_symbols=True),
+    dict(platform="hi3520dv200", board="hi3520dv200_lite", strict_symbols=True),
+    dict(platform="hi3521a", board="hi3521a_ultimate", strict_symbols=True),
+    # HI3521A_DIE=hi3531a: only the source drivers that fit that die.
+    dict(platform="hi3521a", board="hi3531a_ultimate", strict_symbols=True),
+    dict(platform="hi3521dv100", board="hi3521dv100_lite", strict_symbols=True),
+    dict(platform="hi3521v100", board="hi3521v100_lite", strict_symbols=True),
+    dict(platform="hi3535", board="hi3535_lite", strict_symbols=True),
+    dict(platform="hi3536cv100", board="hi3536cv100_lite", strict_symbols=True),
+    dict(platform="hi3536v100", board="hi3536v100_ultimate", strict_symbols=True),
     # Kernel modules only, built against the kernel firmware configures.
     dict(platform="hi3536dv100", board="hi3536dv100_ultimate", kmod_only=True),
     dict(platform="hi3516ev300", board="hi3516ev300_neo", kernel="7.0",
