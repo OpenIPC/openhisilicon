@@ -96,6 +96,22 @@ extern "C" {
 #define IMX335_HEIGHT_FULL      1944
 #define IMX335_VMAX_FULL_10BIT  (0x1194)
 
+/* Three centred windows for a board with four lanes (enums 10 to 12), on the
+ * 40 fps table and its clocks. Fewer rows shorten the frame and a narrower
+ * picture shortens the line the SoC needs; the limits are measured, see
+ * imx335_2512x1884_50fps_delta. Selected by number only. Like the two-lane
+ * window, the rate is lowered through VMAX. */
+#define IMX335_WIDTH_2512X1884          2512
+#define IMX335_HEIGHT_2512X1884         1884
+#define IMX335_FPS_MAX_2512X1884        50
+#define IMX335_VMAX_2512X1884           3886
+#define IMX335_WIDTH_2288X1716          2288
+#define IMX335_HEIGHT_2288X1716         1716
+#define IMX335_FPS_MAX_2288X1716        60
+#define IMX335_VMAX_2288X1716           3545
+#define IMX335_FPS_MAX_2560X1440_4LANE  61
+#define IMX335_VMAX_2560X1440_4LANE     3105
+
 /* 2592x1520 10-bit cropped, 16:9 (ev200 IMX335_cropped_41fps_2592_1520_init).
  * Like the other crop modes, VMAX stays at the window's frame length (0x0C58)
  * and the frame rate is carried by HMAX = HMAX_30 * 30 / fps, so the table HMAX
@@ -244,6 +260,9 @@ typedef enum {
     IMX335_5M_40FPS_10BIT_2LANE_MODE = 7,    /* the same at 40 fps, Sony's clocks */
     IMX335_5M_45FPS_10BIT_2LANE_MODE = 8,    /* the same at 45 fps, sensor PLL x1.0625 */
     IMX335_2560X1440_10BIT_2LANE_MODE = 9,   /* 2560x1440 window @ 60, 2 CSI-2 lanes */
+    IMX335_2512X1884_10BIT_MODE = 10,        /* 2512x1884 window @ 50, 4 lanes */
+    IMX335_2288X1716_10BIT_MODE = 11,        /* 2288x1716 window @ 60, 4 lanes */
+    IMX335_2560X1440_10BIT_MODE = 12,        /* 2560x1440 window @ 61, 4 lanes */
     IMX335_MODE_MAX
 } imx335_res_mode;
 

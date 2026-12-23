@@ -131,6 +131,97 @@ static cis_reg_cfg imx335_full_5m_10bit_40fps[] = {
 };
 
 /*
+ * A W x H window centred on the picture, written on top of a full-size table.
+ * Window registers by the datasheet rules the flex mode uses:
+ *
+ *   HNUM = W + 24, HTRIMMING_START = 48 + the 12-pixel step nearest the centre
+ *   Y_OUT_SIZE = H + 20, AREA3_WIDTH_1 = 2 * Y_OUT_SIZE
+ *   AREA3_ST_ADR_1 = 176 + (1944 - H)
+ *   UNREAD_ED_ADR = AREA3_ST_ADR_1 + AREA3_WIDTH_1 + 208
+ *
+ * SHR0 leaves about 500 lines of exposure for the first frame.
+ */
+#define IMX335_WIN_HSTART(w)    (48 + (((2616 - ((w) + 24)) / 2) / 12) * 12)
+#define IMX335_WIN_Y_OUT(h)     ((h) + 20)
+#define IMX335_WIN_AREA3_ST(h)  (176 + (1944 - (h)))
+#define IMX335_WIN_UNREAD_ED(h) (IMX335_WIN_AREA3_ST(h) + 2 * IMX335_WIN_Y_OUT(h) + 208)
+#define IMX335_REG16(addr, v)   {(addr), (v) & 0xFF}, {(addr) + 1, ((v) >> 8) & 0xFF}
+#define IMX335_WINDOW_REGS(w, h, hmax, vmax) \
+    {0x3018, 0x04},                                 /* WINMODE: window crop */ \
+    IMX335_REG16(0x302C, IMX335_WIN_HSTART(w)),     /* HTRIMMING_START */ \
+    IMX335_REG16(0x302E, (w) + 24),                 /* HNUM */ \
+    IMX335_REG16(0x3056, IMX335_WIN_Y_OUT(h)),      /* Y_OUT_SIZE */ \
+    IMX335_REG16(0x3074, IMX335_WIN_AREA3_ST(h)),   /* AREA3_ST_ADR_1 */ \
+    IMX335_REG16(0x3076, 2 * IMX335_WIN_Y_OUT(h)),  /* AREA3_WIDTH_1 */ \
+    {0x30C6, 0x12},  {0x30CE, 0x64},                /* BLACK_OFSET_ADR, UNRD_LINE_MAX */ \
+    IMX335_REG16(0x30D8, IMX335_WIN_UNREAD_ED(h)),  /* UNREAD_ED_ADR */ \
+    IMX335_REG16(0x3034, hmax),                     /* HMAX */ \
+    IMX335_REG16(0x3030, vmax),                     /* VMAX */ \
+    IMX335_REG16(0x3058, (vmax) - 500)              /* SHR0 */
+
+/*
+ * Three windows over four lanes: imx335_full_5m_10bit_40fps with one of the
+ * tables below written on top. Not vendor settings, but no clock is touched:
+ * INCK, the PLL and the 891 Mbps link are the 40 fps table's, and only the
+ * window, the line and the frame change. fps = 74.25 MHz / (HMAX * VMAX).
+ *
+ * What bounds them, measured on a Hi3516CV610 board that routes all four
+ * lanes (H5SVX-V2), VI and VPSS online. HMAX floors are "clean / first that
+ * fails", under waybeam and under majestic:
+ *
+ *   window      waybeam     majestic    VMAX floor    mode
+ *   2592x1944   378 / 377   386 / 384   3990 (3988)   none
+ *   2560x1920   375 / 374   382 / 380   3942 (3940)   none
+ *   2528x1896               376 / 374
+ *   2512x1884   368 / 366   374 / 372   3870 (3868)   50.02  (382 x 3886)
+ *   2496x1872               372 / 370
+ *   2320x1740   341 / 340   346 / 344   3582 (3580)   none
+ *   2304x1728               344 / 342
+ *   2288x1716   336 / 334   342 / 340   3534 (3532)   60.01  (349 x 3545)
+ *   2272x1704               340 / 338
+ *   2560x1440   375 / 374   382 / 380   2982 (2980)   61.00  (392 x 3105)
+ *
+ * - The HMAX floor is the SoC's row time, not the sensor's or the link's,
+ *   and follows the width: a full-size row (two HMAX periods) has to last
+ *   about 2690 cycles of the ISP clock, and 264 MHz is the fastest ISP clock
+ *   the chip runs. At 198 MHz the full-size floor moved to 506. Four lanes
+ *   at 891 Mbps carry a 26.2 kbit row in 7.4 us, which HMAX 273 would still
+ *   give. Under the floor VPSS counts a frame error a frame.
+ * - Majestic's floor is 1.5 to 2% above waybeam's, because its VI pipe runs
+ *   3DNR and waybeam's does not: with 3DNR switched on in waybeam, or off in
+ *   majestic, the two floors meet. A window sized on waybeam's floor gives
+ *   majestic no frames: 2560x1920 at 50 fps and 2320x1740 at 60 fps ran
+ *   under waybeam only.
+ * - The VMAX floor is the window's rows plus 51, in half rows. Under it the
+ *   picture is black while every counter stays clean.
+ * - Both floors together give the full picture 49.23 fps (378 * 3990) under
+ *   waybeam and 48.2 under majestic, the most this SoC takes from it. Sony's
+ *   own 60 fps setting (1188 Mbps a lane, HMAX 275, VMAX 4500) arrives at VI
+ *   complete at 60.00 fps with no CRC error and VPSS then drops every frame.
+ *   Hence windows, and no full-size mode here.
+ * - The 50 and 60 fps windows are the largest 4:3 sizes on a 16-pixel grid
+ *   that reach their rate with about 2% of HMAX over majestic's floor: 8
+ *   counts and 16 of VMAX for the first, 7 and 11 for the second. The 61 fps
+ *   window keeps 10 and 123.
+ * - All three start 4 pixels left of the centre, the nearest 12-pixel step.
+ *
+ * Each held its rate for 3 minutes from a clean start under waybeam and under
+ * majestic, no frame lost and no MIPI or VPSS error: 9036, 10842 and 11020
+ * frames under majestic. Pictures checked in room light and in the dark at
+ * full gain. Temperature and other boards are not measured. Vertical flip is
+ * not implemented for a window.
+ */
+static cis_reg_cfg imx335_2512x1884_50fps_delta[] = {
+    IMX335_WINDOW_REGS(2512, 1884, 382, 3886)
+};
+static cis_reg_cfg imx335_2288x1716_60fps_delta[] = {
+    IMX335_WINDOW_REGS(2288, 1716, 349, 3545)
+};
+static cis_reg_cfg imx335_2560x1440_61fps_delta[] = {
+    IMX335_WINDOW_REGS(2560, 1440, 392, 3105)
+};
+
+/*
  * 2592x1944 @ 30 fps, 10-bit linear, all-pixel scan over two CSI-2 lanes at
  * 1188 Mbps/lane, for boards that route only two data lanes (LANEMODE=0x01).
  *

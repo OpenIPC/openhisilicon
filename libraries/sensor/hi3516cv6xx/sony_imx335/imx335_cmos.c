@@ -79,6 +79,24 @@ static cis_info g_imx335_info[OT_ISP_MAX_PIPE_NUM] = {
               IMX335_VMAX_FPS_MIN(IMX335_FPS_MAX_2560X1440_2LANE, IMX335_VMAX_2560X1440_2LANE),
               IMX335_WIDTH_2560X1440, IMX335_HEIGHT_2560X1440, IMX335_2560X1440_10BIT_2LANE_MODE,
               OT_WDR_MODE_NONE, "IMX335_2560X1440_10BIT_2LANE_MODE" },
+            /* 10: 2512x1884 window at 50 fps over four lanes (never auto-selected) */
+            { IMX335_VMAX_2512X1884, IMX335_FULL_LINES_MAX,
+              IMX335_FPS_MAX_2512X1884,
+              IMX335_VMAX_FPS_MIN(IMX335_FPS_MAX_2512X1884, IMX335_VMAX_2512X1884),
+              IMX335_WIDTH_2512X1884, IMX335_HEIGHT_2512X1884, IMX335_2512X1884_10BIT_MODE,
+              OT_WDR_MODE_NONE, "IMX335_2512X1884_10BIT_MODE" },
+            /* 11: 2288x1716 window at 60 fps over four lanes (never auto-selected) */
+            { IMX335_VMAX_2288X1716, IMX335_FULL_LINES_MAX,
+              IMX335_FPS_MAX_2288X1716,
+              IMX335_VMAX_FPS_MIN(IMX335_FPS_MAX_2288X1716, IMX335_VMAX_2288X1716),
+              IMX335_WIDTH_2288X1716, IMX335_HEIGHT_2288X1716, IMX335_2288X1716_10BIT_MODE,
+              OT_WDR_MODE_NONE, "IMX335_2288X1716_10BIT_MODE" },
+            /* 12: 2560x1440 window at 61 fps over four lanes (never auto-selected) */
+            { IMX335_VMAX_2560X1440_4LANE, IMX335_FULL_LINES_MAX,
+              IMX335_FPS_MAX_2560X1440_4LANE,
+              IMX335_VMAX_FPS_MIN(IMX335_FPS_MAX_2560X1440_4LANE, IMX335_VMAX_2560X1440_4LANE),
+              IMX335_WIDTH_2560X1440, IMX335_HEIGHT_2560X1440, IMX335_2560X1440_10BIT_MODE,
+              OT_WDR_MODE_NONE, "IMX335_2560X1440_10BIT_MODE" },
         },
         .i2c.fd = -1,
     }
@@ -851,6 +869,9 @@ static td_void cmos_isp_get_dng_default(const ot_isp_sns_state *sns_state, ot_is
         case IMX335_5M_40FPS_10BIT_2LANE_MODE:
         case IMX335_5M_45FPS_10BIT_2LANE_MODE:
         case IMX335_2560X1440_10BIT_2LANE_MODE:
+        case IMX335_2512X1884_10BIT_MODE:
+        case IMX335_2288X1716_10BIT_MODE:
+        case IMX335_2560X1440_10BIT_MODE:
         default:
             isp_def->sns_mode.dng_raw_format.bits_per_sample = DNG_RAW_FORMAT_BIT_CROP;
             isp_def->sns_mode.dng_raw_format.white_level = DNG_RAW_FORMAT_WHITE_LEVEL_CROP;
@@ -1171,6 +1192,15 @@ static td_void cmos_isp_config_image_mode_param(ot_vi_pipe vi_pipe, td_u8 sns_im
         case IMX335_2560X1440_10BIT_2LANE_MODE:
             sns_state->fl_std = IMX335_VMAX_2560X1440_2LANE;
             break;
+        case IMX335_2512X1884_10BIT_MODE:
+            sns_state->fl_std = IMX335_VMAX_2512X1884;
+            break;
+        case IMX335_2288X1716_10BIT_MODE:
+            sns_state->fl_std = IMX335_VMAX_2288X1716;
+            break;
+        case IMX335_2560X1440_10BIT_MODE:
+            sns_state->fl_std = IMX335_VMAX_2560X1440_4LANE;
+            break;
         case IMX335_60FPS_FULL_1944P_MODE:
         case IMX335_5M_30FPS_12BIT_LINEAR_MODE:
         default:
@@ -1188,11 +1218,15 @@ static td_bool imx335_is_2lane_mode(td_u8 img_mode)
             (img_mode == IMX335_2560X1440_10BIT_2LANE_MODE)) ? TD_TRUE : TD_FALSE;
 }
 
-/* Modes the resolution match must never pick: flex has no fixed size, and the
- * lane count is a property of the board, not of the picture asked for. */
+/* Modes the resolution match must never pick: flex has no fixed size, the
+ * lane count is a property of the board, not of the picture asked for, and
+ * the four-lane windows sit on limits measured on one board. */
 static td_bool imx335_is_hint_only_mode(td_u8 img_mode)
 {
     return ((img_mode == IMX335_CROP_FLEX_LINEAR_MODE) ||
+            (img_mode == IMX335_2512X1884_10BIT_MODE) ||
+            (img_mode == IMX335_2288X1716_10BIT_MODE) ||
+            (img_mode == IMX335_2560X1440_10BIT_MODE) ||
             (imx335_is_2lane_mode(img_mode) == TD_TRUE)) ? TD_TRUE : TD_FALSE;
 }
 
@@ -1281,10 +1315,10 @@ static td_s32 cmos_isp_set_image_mode(ot_vi_pipe vi_pipe, const ot_isp_cmos_sns_
             bad = "WDR mode";
         } else if (sns_image_mode->fps > m->max_fps || sns_image_mode->fps < m->min_fps) {
             bad = "frame rate";
-        } else if (imx335_is_2lane_mode(hint) == TD_TRUE &&
+        } else if (imx335_is_hint_only_mode(hint) == TD_TRUE &&
                    (sns_image_mode->width != m->width || sns_image_mode->height != m->height)) {
-            /* A two-lane mode is reached only through this hint, so nothing
-             * else checks that VI/ISP were sized for the window it programs. */
+            /* These modes are reached only through this hint, so nothing
+             * else checks that VI/ISP were sized for the picture they program. */
             bad = "picture size";
         }
         if (bad == TD_NULL) {
@@ -1747,3 +1781,9 @@ ot_isp_sns_obj *imx335_get_obj(td_void)
 {
     return &g_sns_imx335_obj;
 }
+
+/* How many image modes this build has. A host that names a mode by number
+ * (ot_isp_pub_attr.sns_mode) has no other way to ask before it starts the
+ * ISP, where an unknown number fails. A build without this symbol has ten
+ * at most. */
+const td_u32 g_sns_imx335_mode_count = IMX335_MODE_MAX;

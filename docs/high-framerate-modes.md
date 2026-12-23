@@ -196,6 +196,146 @@ Not measured: temperature, other boards, modes 7 and 8 at night (every
 `INCKSEL1` up to 0x98 was clean at full gain at 30 fps timing; mode 9 ran at
 full gain in a dim room), and anything longer than 5 minutes.
 
+## IMX335 windows on four lanes (hi3516cv6xx)
+
+A board that routes all four lanes has link capacity to spare, but the SoC
+takes the full 2592×1944 picture at 49 fps at most (see below), so a faster
+rate costs picture. Modes 10 to 12 are centred windows on mode 3's table and
+clocks (10-bit, 891 Mbps a lane, `INCKSEL1` 0xC0) with the window, a shorter
+line and a shorter frame written on top. No clock is changed, so unlike the
+two-lane modes 8 and 9 nothing in the sensor runs faster than Sony's tables.
+
+| Mode | Window | fps | HMAX | VMAX | Of the full picture | Selected by |
+|---|---|---|---|---|---|---|
+| 10 | 2512×1884 (4:3) | 50 | 382 | 3886 | 96.9% each way | `Isp_SnsMode=10`, `Isp_FrameRate=50`, `Isp_W=2512`, `Isp_H=1884`, `DevRect_w=2512`, `DevRect_h=1884` |
+| 11 | 2288×1716 (4:3) | 60 | 349 | 3545 | 88.3% each way | `Isp_SnsMode=11`, `Isp_FrameRate=60`, `Isp_W=2288`, `Isp_H=1716`, `DevRect_w=2288`, `DevRect_h=1716` |
+| 12 | 2560×1440 (16:9) | 61 | 392 | 3105 | 98.8% wide, 74.1% high | `Isp_SnsMode=12`, `Isp_FrameRate=61`, `Isp_W=2560`, `Isp_H=1440`, `DevRect_w=2560`, `DevRect_h=1440` |
+
+Like the two-lane modes they are selected by number only, since they sit on
+limits measured on one board. Against the stock `imx335_i2c_5M.ini` each also
+needs `raw_bitness=10` and `DevRect_x=0`, `DevRect_y=0`. A hint whose size,
+rate or WDR mode does not fit falls back to the size-and-rate match. A lower
+`Isp_FrameRate` lengthens the frame. Mode 12 is the two-lane mode 9's window
+without that mode's faster sensor PLL; it runs at 61 so that a rate tells it
+from mode 11.
+
+A host that names a mode by number can ask the library whether it has these
+modes before it starts the ISP: `libsns_imx335.so` exports
+`g_sns_imx335_mode_count`, a `td_u32` holding the number of image modes (13
+with these windows). A library without the symbol has ten at most. Majestic
+does not read it.
+
+### What bounds them
+
+Measured on a Hi3516CV610 board with four lanes (H5SVX-V2), VI and VPSS
+online, 1920×1080 H.265, by writing HMAX and VMAX into the running sensor.
+HMAX floors are the last clean value and the first that fails:
+
+| Window | HMAX floor, waybeam | HMAX floor, majestic | VMAX floor |
+|---|---|---|---|
+| 2592×1944 (full) | 378, 377 not | 386, 384 not | 3990, 3988 not |
+| 2560×1920 | 375, 374 not | 382, 380 not | 3942, 3940 not |
+| 2528×1896 | | 376, 374 not | |
+| 2512×1884 | 368, 366 not | 374, 372 not | 3870, 3868 not |
+| 2496×1872 | | 372, 370 not | |
+| 2320×1740 | 341, 340 not | 346, 344 not | 3582, 3580 not |
+| 2304×1728 | | 344, 342 not | |
+| 2288×1716 | 336, 334 not | 342, 340 not | 3534, 3532 not |
+| 2272×1704 | | 340, 338 not | |
+| 2560×1440 | 375, 374 not | 382, 380 not | 2982, 2980 not |
+
+- **The HMAX floor is the SoC's row time, not the link.** The ISP's row time
+  is the picture's width plus a fixed part, so the floor follows the width.
+  Under it VPSS counts a `frame_err` for each frame and passes none on. Four
+  lanes at 891 Mbps carry a full 26.2 kbit row in 7.4 us; the full-size floor
+  of 378 is a row of 10.2 us.
+- **Majestic needs a longer row than waybeam**, by 1.5 to 2%, because its VI
+  pipe runs 3DNR and waybeam's does not. At 2560×1920 waybeam's floor rose to
+  majestic's (381, 380 not) with VI 3DNR switched on, and majestic's fell to
+  waybeam's (373, 372 not) with it switched off. Line-compressed raw on the
+  VI pipe and a faster link (1188 Mbps a lane) each left the floor where it
+  was.
+- **Majestic's floor is the one to size a mode on.** 2560×1920 at 50 fps
+  (HMAX 376) and 2320×1740 at 60 fps (HMAX 344) ran clean under waybeam and
+  gave majestic no frames, "Timeout from venc channel 0".
+- **The VMAX floor is the window's rows plus 51**, counted in half rows.
+  Under it the picture is black while VI, VPSS and the encoder go on counting
+  clean frames; only a snapshot shows it. At full size every counter stays
+  clean from 3988 down to 3974, and at 3970 VPSS counts a `frame_err` each.
+  The two-lane figure of 3984 above was not checked again against a snapshot.
+- **Modes 10 and 11 are the largest 4:3 windows on a 16-pixel grid** that
+  reach 50 and 60 fps with about 2% of HMAX over majestic's floor. Mode 10
+  keeps 8 counts of HMAX and 16 of VMAX, mode 11 keeps 7 and 11, mode 12
+  keeps 10 and 123.
+- The ISP clock and the sensor's input clock come from one PLL, so the HMAX
+  floor is a ratio of two counters and not an analog limit.
+- The windows start 4 pixels left of the centre, the nearest 12-pixel step
+  of `HTRIMMING_START`.
+
+### Why not the full picture
+
+**The full picture does not run at 60 fps on this SoC.** Sony's setting for
+it (all-pixel, 10-bit, four lanes at 1188 Mbps, HMAX 275, VMAX 4500) was
+tried as a mode: the sensor starts, the receiver locks all four lanes at
+1200 MHz, and VI counts 939 complete 2592×1944 frames in 15.6 s, 60.00 fps,
+with no CRC or ECC error. VPSS then counts a `frame_err` for every one of
+them and passes none on. The sensor and the link are not the limit.
+
+**The limit is the ISP clock.** A row has to last about 2690 cycles of it:
+
+| ISP clock | HMAX floor | Row time | ISP cycles in a row |
+|---|---|---|---|
+| 264 MHz (reset value, `0x11019150` bits 14:12 = 4) | 378 clean, 377 not | 10.18 us | 2688 |
+| 198 MHz (selection 3) | 506 clean, 502 not | 13.63 us | 2699 |
+
+- The floor moved with the clock by the clock's ratio, so it is the ISP's
+  and not the sensor's.
+- 60 fps needs 1995 rows of 8.35 us, which is 2690 cycles only at 322 MHz.
+- Selections 5, 6 and 7 of the same field were each tried on the running
+  full-size picture: VPSS output stops at once at any line length from 372 to
+  700, with no error counted, and stays stopped after the field is set back.
+  264 MHz is the fastest clock the ISP runs on.
+
+**The highest full-size rate is 49.23 fps:** HMAX 378 with VMAX 3990,
+`74.25 MHz / (378 × 3990)`. Written into the running sensor under waybeam it
+held for 3 minutes: 8894 frames in 180.7 s at VI, at VPSS and at the encoder,
+none lost, no MIPI or VPSS error, snapshot intact before and after. It sits
+on both floors with no margin, so it is a measured ceiling and not a mode.
+Majestic's HMAX floor of 386 puts its own ceiling at 48.2 fps.
+
+For 60 fps with the whole field of view the 2×2 binned mode 1 (1296×972)
+remains: 59.98 fps on the same board.
+
+VI offline from VPSS does not lift the ceiling on the stock modules. The
+capture clock can then be raised and the sensor's 60 fps arrives in memory
+complete, but the VI driver holds the ISP back end at 264 MHz, and it passes
+on 49.2 fps.
+
+### What was run
+
+Three minutes from a clean start, frames counted at VI, VPSS and the encoder:
+
+| Mode | waybeam | majestic, slow shutter off |
+|---|---|---|
+| 10 | 9036 frames in 180.6 s, 50.02 fps | 9036 frames in 180.7 s, 50.00 fps |
+| 11 | 10842 frames in 180.7 s, 60.01 fps | 10842 frames in 180.7 s, 60.01 fps |
+| 12 | 11021 frames in 180.7 s, 61.00 fps | 11020 frames in 180.7 s, 60.98 fps |
+
+No frame was lost and no MIPI or VPSS error was counted in any of them. The
+pictures were checked in room light and in the dark at full gain, under both.
+
+- **A lower rate:** under majestic `Isp_FrameRate=30` ran mode 11 at
+  30.0 fps and `Isp_FrameRate=25` ran mode 10 at 25.0 fps, each with VMAX
+  doubled.
+- **Slow shutter:** left at majestic's default in a dark room it took mode 12
+  to 39 fps, picture intact.
+- **Mirror and flip** were tried under waybeam on the 2320×1740 window, before
+  it was resized: it mirrored, stayed upright and logged that vertical flip is
+  not implemented for a window.
+
+Not measured: daylight, native-size encoding, temperature, other boards, and
+anything longer than 3 minutes.
+
 ## IMX307 high-framerate modes (hi3516ev200 / gk7205v200)
 
 Wire fps from VENC `Send` counter (5 s window, h.265 @ 4 Mbps wire) on
