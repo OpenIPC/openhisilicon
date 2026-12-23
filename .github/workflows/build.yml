@@ -334,24 +334,6 @@ jobs:
             exit 1
           fi
 
-      - name: Save ccache
-        if: github.event_name != 'pull_request'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.ccache
-          key: ccache-${{ matrix.board }}-${{ github.run_id }}
-
-      # From one row, so that a board with a smaller set of tools does not
-      # save a short one first.
-      - name: Save the host tools
-        if: github.event_name != 'pull_request' && matrix.board == 'hi3516ev200_lite' && steps.host-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ steps.host.outputs.dir }}/build/host-*
-            ${{ steps.host.outputs.dir }}/per-package/host-*
-          key: ${{ steps.host.outputs.key }}
-
       # The modules as firmware installs them, for the row's qemu-boot job.
       - name: Pack the built modules
         if: matrix.boot
@@ -450,6 +432,25 @@ jobs:
             grep 'undefined!' kmod.log >&2
             exit 1
           fi
+
+      # After both ways of building above.
+      - name: Save ccache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ matrix.board }}-${{ github.run_id }}
+
+      # From one row, so that a board with a smaller set of tools does not
+      # save a short one first.
+      - name: Save the host tools
+        if: github.event_name != 'pull_request' && matrix.board == 'hi3516ev200_lite' && steps.host-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.host.outputs.dir }}/build/host-*
+            ${{ steps.host.outputs.dir }}/per-package/host-*
+          key: ${{ steps.host.outputs.key }}
 
       - name: Verify hi3536dv100 modules
         if: matrix.platform == 'hi3536dv100'

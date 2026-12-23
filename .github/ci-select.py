@@ -60,6 +60,10 @@ BUILD = [
     dict(platform="hi3536v100", board="hi3536v100_ultimate", strict_symbols=True),
     # Kernel modules only, built against the kernel firmware configures.
     dict(platform="hi3536dv100", board="hi3536dv100_ultimate", kmod_only=True),
+    # Of the hi3516ev200 family, with a kernel of its own: it has tracing on,
+    # so the family's other modules oops on it, and it is what the boot row
+    # below needs.
+    dict(platform="hi3516ev300", board="hi3516ev300_lite", family="hi3516ev200"),
     dict(platform="hi3516ev300", board="hi3516ev300_neo", kernel="7.0",
          family="hi3516ev200"),
     dict(platform="hi3516cv500", board="hi3516av300_neo", kernel="7.0"),
@@ -119,10 +123,9 @@ BOOT = [
     # and the MMZ chunk CMA-reserved within that range. The cmdline
     # exercises the load_hisilicon mem=/totalmem split logic that
     # OpenIPC/firmware#2059 tracks.
-    # The lite image, with the modules of the hi3516ev200 build: one family,
-    # one kernel release. The neo image does not pass here as published
+    # The lite image: the neo one does not pass here as published
     # (load_hisilicon's "rmmod: can't unload", #62).
-    dict(board="hi3516ev200_lite", machine="hi3516ev300", firmware="hi3516ev300", mem="128M", min_modules=5,
+    dict(board="hi3516ev300_lite", machine="hi3516ev300", firmware="hi3516ev300", mem="128M", min_modules=5,
          append="console=ttyAMA0,115200 panic=20 mem=128M root=/dev/ram0 rootfstype=squashfs mmz_allocator=cma mmz=anonymous,0,0x42000000,96M"),
     # cv200_neo (V2 / ARM926EJ-S, Linux 7.0). Builds from
     # openhisilicon main carrying the open_v2_shim re-exports
