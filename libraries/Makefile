@@ -73,6 +73,16 @@ endif
 ifneq ($(CHIPARCH),gk7205v500)
     SUBDIRS := $(filter-out ./xmedia_npu/,$(SUBDIRS))
 endif
+# V4 (hi3516ev200, gk7205v200): only its own sensor drivers, of the sensor
+# trees. Without this the V4 pair, which has no clause of its own above, also
+# compiled every other 32-bit family's drivers against V4 headers -- 108 of
+# them, none ever installed -- so a V4 build was slower, and could fail on a
+# change to another family's sensor. sensor/gk7205v200 is a symlink to
+# sensor/hi3516ev200, which find does not follow.
+ifneq ($(filter $(CHIPARCH),hi3516ev200 gk7205v200),)
+    SUBDIRS := $(filter-out $(filter-out ./sensor/hi3516ev200/%,$(filter ./sensor/%,$(SUBDIRS))),$(SUBDIRS))
+endif
+
 # hi3519dv500 sensors are aarch64-only — the 32-bit toolchains used by every
 # other chiparch can't compile their 64-bit-aligned vendor headers. Exclude
 # them from any non-dv500 build (chiparchs without an explicit filter above,

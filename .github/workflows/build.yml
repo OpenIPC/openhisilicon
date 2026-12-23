@@ -6,69 +6,78 @@ on:
   push:
     branches:
       - main
+  # Every row, whatever changed: what the selection below leaves out of a pull
+  # request, and what changes under us (firmware, kernels, qemu-hisilicon).
+  schedule:
+    - cron: "17 2 * * 1"
   workflow_dispatch:
 
+# A new push to a pull request makes its running jobs moot. Runs on main are
+# left alone: each one covers its own push.
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  toolchain:
-    name: Build SDK
+  #
+  # select
+  #
+  # What this change needs built and booted. The rows, and how a path maps to
+  # them, are in .github/ci-select.py.
+  #
+  select:
+    name: Select jobs
     runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.select.outputs.build }}
+      boot: ${{ steps.select.outputs.boot }}
+      libs: ${{ steps.select.outputs.libs }}
+      samples: ${{ steps.select.outputs.samples }}
+      ive: ${{ steps.select.outputs.ive }}
+      nnie: ${{ steps.select.outputs.nnie }}
+      bootrom: ${{ steps.select.outputs.bootrom }}
+    steps:
+      # All commits but no file contents: comparing two trees needs neither.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Select jobs
+        id: select
+        env:
+          # A pull request is checked out as its merge into main, so its first
+          # parent is main and the difference is the pull request.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+              pull_request|push)
+                  if git rev-parse -q --verify "$BASE^{commit}" >/dev/null; then
+                      set -- --diff "$BASE" HEAD
+                  else
+                      echo "no base commit '$BASE' to compare with: running everything"
+                      set -- --all
+                  fi ;;
+              *)  set -- --all ;;
+          esac
+          python3 .github/ci-select.py "$@" >> "$GITHUB_OUTPUT"
+
+  toolchain:
+    name: Build SDK (${{ matrix.platform }}, ${{ matrix.board }})
+    runs-on: ubuntu-latest
+    needs: select
+    if: needs.select.outputs.build != '[]'
+    env:
+      # A build fills ~50 MB; this keeps a few kernels' worth, not all of them.
+      CCACHE_MAXSIZE: 200M
 
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: hi3516ev200
-            board: hi3516ev200_lite
-          - platform: gk7205v200
-            board: gk7205v200_lite
-          - platform: hi3516cv500
-            board: hi3516cv500_ultimate
-          - platform: hi3516cv200
-            board: hi3516cv200_lite
-          - platform: hi3516cv300
-            board: hi3516cv300_lite
-          - platform: hi3516cv100
-            board: hi3516cv100_lite
-          - platform: hi3516av100
-            board: hi3516av100_lite
-          - platform: hi3519v101
-            board: hi3519v101_lite
-          - platform: hi3519dv500
-            board: hi3519dv500_ultimate
-          # The cv6xx kernel has CONFIG_CMA=y: open_mmz must link against
-          # what it exports (openhisilicon#275), so modpost's "undefined!"
-          # fails this row.
-          - platform: hi3516cv6xx
-            board: hi3516cv6xx_ultimate
-            strict_symbols: true
-            qemu_machine: hi3516cv610
-          # Kernel modules only: firmware's hisilicon-opensdk does not build
-          # this family yet, so the kernel comes from firmware and kernel/ is
-          # built against it directly.
-          - platform: hi3536dv100
-            board: hi3536dv100_ultimate
-            kmod_only: true
-          - platform: hi3516ev300
-            board: hi3516ev300_neo
-            kernel: "7.0"
-          - platform: hi3516cv500
-            board: hi3516av300_neo
-            kernel: "7.0"
-          - platform: hi3516cv300
-            board: hi3516cv300_neo
-            kernel: "7.0"
-          - platform: hi3519v101
-            board: hi3516av200_neo
-            kernel: "7.0"
-          - platform: hi3516cv200
-            board: hi3516cv200_neo
-            kernel: "7.0"
-          - platform: hi3516av100
-            board: hi3516av100_neo
-            kernel: "7.0"
-          - platform: hi3516cv100
-            board: hi3516cv100_neo
-            kernel: "7.0"
+        include: ${{ fromJSON(needs.select.outputs.build) }}
 
     steps:
       - name: Checkout Source
@@ -76,6 +85,44 @@ jobs:
 
       - name: Clone firmware
         run: git clone --depth 1 https://github.com/openipc/firmware ../firmware
+
+      # This repo's own code is under a minute of a build that took 7-13; the
+      # rest is the kernel and Buildroot's host tools, the same ones each time.
+      #   - the kernel goes through ccache, which firmware already turns on
+      #     (~35 MB a board). It is keyed on file contents, so a firmware or
+      #     kernel change recompiles exactly what it touched;
+      #   - the host tools (autoconf, bison, xz, ... ~80 MB, alike for every
+      #     board) are mostly configure scripts, which ccache does not help, so
+      #     they are kept as built. Buildroot skips a package whose build and
+      #     per-package directories are there. The key is what they are built
+      #     from.
+      # Only runs outside pull requests save: a pull request's caches are its
+      # own, and would push the shared ones out of the repository's quota.
+      - name: Key the host tools cache
+        id: host
+        run: |
+          cd ../firmware
+          key=$({ git ls-tree HEAD Makefile general/openipc.fragment \
+                      general/external.mk general/package/all-patches
+                  echo "$ImageOS"; gcc --version | head -1; } | sha256sum | cut -c1-16)
+          echo "key=host-tools-$key" >> "$GITHUB_OUTPUT"
+          echo "dir=$(realpath .)/output" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the host tools
+        id: host-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.host.outputs.dir }}/build/host-*
+            ${{ steps.host.outputs.dir }}/per-package/host-*
+          key: ${{ steps.host.outputs.key }}
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ matrix.board }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.board }}-
 
       - name: Setup neo target (EV300, 7.0 kernel)
         if: matrix.kernel == '7.0' && matrix.platform == 'hi3516ev300'
@@ -287,6 +334,23 @@ jobs:
             exit 1
           fi
 
+      # The modules as firmware installs them, for the row's qemu-boot job.
+      - name: Pack the built modules
+        if: matrix.boot
+        run: |
+          cd ../firmware/output/per-package/hisilicon-opensdk/target
+          find lib/modules -name '*.ko' -print0 | tar cf /tmp/modules.tar --null -T -
+          tar tf /tmp/modules.tar | wc -l
+
+      - name: Upload the built modules
+        if: matrix.boot
+        uses: actions/upload-artifact@v4
+        with:
+          name: modules-${{ matrix.board }}
+          path: /tmp/modules.tar
+          retention-days: 1
+          if-no-files-found: error
+
       # modpost above proves every import has an exporter; this proves the
       # modules load. The kernel and modules this row built are booted under
       # qemu-hisilicon on the release rootfs, on both allocators, and open_mmz
@@ -368,6 +432,25 @@ jobs:
             grep 'undefined!' kmod.log >&2
             exit 1
           fi
+
+      # After both ways of building above.
+      - name: Save ccache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ matrix.board }}-${{ github.run_id }}
+
+      # From one row, so that a board with a smaller set of tools does not
+      # save a short one first.
+      - name: Save the host tools
+        if: github.event_name != 'pull_request' && matrix.board == 'hi3516ev200_lite' && steps.host-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.host.outputs.dir }}/build/host-*
+            ${{ steps.host.outputs.dir }}/per-package/host-*
+          key: ${{ steps.host.outputs.key }}
 
       - name: Verify hi3536dv100 modules
         if: matrix.platform == 'hi3536dv100'
@@ -607,6 +690,8 @@ jobs:
   libraries-header-check:
     name: Libraries header check
     runs-on: ubuntu-latest
+    needs: select
+    if: needs.select.outputs.libs == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -721,6 +806,8 @@ jobs:
   libraries-cross-compile:
     name: Libraries cross-compile (ARM EABI)
     runs-on: ubuntu-latest
+    needs: select
+    if: needs.select.outputs.libs == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -830,6 +917,8 @@ jobs:
   samples-cross-compile:
     name: Samples cross-compile (ARM)
     runs-on: ubuntu-latest
+    needs: select
+    if: needs.select.outputs.samples == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -878,14 +967,16 @@ jobs:
   # qemu-system-arm -M hi3516ev300 with a downloaded OpenIPC kernel, and
   # asserts the test reports "Result: N/N passed".
   #
-  # This is the only job that exercises actual kernel/ive_neo/ive_neo.c
-  # behavior end-to-end. Any change to the driver's register sequences
-  # that drifts away from the QEMU machine model will fail this job.
+  # The test programs the registers itself, through /dev/mem: it checks the
+  # sequences the driver uses against the QEMU machine model, and does not
+  # load open_ive_neo.ko. A change to the driver alone cannot fail it; copy
+  # the new sequence into test-ive-ops.c for that.
   #
   qemu-ive-ops:
     name: QEMU IVE ops regression (${{ matrix.platform.machine }})
     runs-on: ubuntu-latest
-    needs: libraries-cross-compile
+    needs: select
+    if: needs.select.outputs.ive == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -896,6 +987,7 @@ jobs:
             # V4 family (ev200/ev300/gk7205v300): IVE @ 0x11320000.
           - machine: hi3516cv500
             firmware: hi3516cv500
+            variant: ultimate   # firmware publishes no hi3516cv500 lite
             ive_base: '0x11230000'
             # CV500 family (cv500/av300): IVE @ 0x11230000.
     env:
@@ -952,7 +1044,7 @@ jobs:
         run: |
           mkdir -p /tmp/openipc
           cd /tmp/openipc
-          sh "$GITHUB_WORKSPACE/.github/fetch-firmware.sh" ${{ matrix.platform.firmware }} lite
+          sh "$GITHUB_WORKSPACE/.github/fetch-firmware.sh" ${{ matrix.platform.firmware }} ${{ matrix.platform.variant || 'lite' }}
 
       - name: Run IVE register regression under QEMU
         timeout-minutes: 3
@@ -1003,13 +1095,15 @@ jobs:
   qemu-nnie-forward:
     name: QEMU NNIE forward regression (${{ matrix.platform.machine }})
     runs-on: ubuntu-latest
-    needs: libraries-cross-compile
+    needs: select
+    if: needs.select.outputs.nnie == 'true'
     strategy:
       fail-fast: false
       matrix:
         platform:
           - machine: hi3516cv500
             firmware: hi3516cv500
+            variant: ultimate   # firmware publishes no hi3516cv500 lite
     env:
       # Bump when OpenIPC/qemu-hisilicon changes the hisi-nnie model.
       QEMU_HISILICON_SHA: master
@@ -1066,7 +1160,7 @@ jobs:
         run: |
           mkdir -p /tmp/openipc
           cd /tmp/openipc
-          sh "$GITHUB_WORKSPACE/.github/fetch-firmware.sh" ${{ matrix.platform.firmware }} lite
+          sh "$GITHUB_WORKSPACE/.github/fetch-firmware.sh" ${{ matrix.platform.firmware }} ${{ matrix.platform.variant || 'lite' }}
 
       - name: Run NNIE Forward regression under QEMU
         timeout-minutes: 3
@@ -1116,6 +1210,10 @@ jobs:
   qemu-boot:
     name: QEMU boot (${{ matrix.machine }}${{ matrix.variant && format('_{0}', matrix.variant) || '' }})
     runs-on: ubuntu-latest
+    needs: [select, toolchain]
+    # Also when another board's build failed: a row needs only its own, and
+    # says so if that is the one missing.
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.boot != '[]' }}
     # Per-row continue-on-error, for a platform that surfaces a known
     # firmware-side bug: set `allow-failure: true` on its row with a comment
     # naming the OpenIPC/firmware issue. The row still runs and its failure
@@ -1128,116 +1226,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - machine: hi3516cv100
-            firmware: hi3516cv100
-            mem: 64M
-            append: "console=ttyAMA0,115200 mem=64M root=/dev/ram0 rootfstype=squashfs"
-          # cv200/av100/cv300/3519v101: cap kernel mem= at 32M so it ends at
-          # 0x82000000, where the qemu-hisilicon machine emulator appends the
-          # MMZ region in cmdline (mmz=...,0x82000000,N). Previously these
-          # rows passed mem=<full QEMU RAM>, and the kernel range overlapped
-          # MMZ. The legacy MMZ allocator silently tolerated the overlap
-          # until OpenIPC/openhisilicon#73 made it return -ENODEV when every
-          # configured zone is rejected; with that strict check + post-#2059
-          # firmware where load_hisilicon no longer exits before insmod, the
-          # overlap surfaces as "insmod: can't insert 'mmz.ko': No such
-          # device". 32M kernel = production OS/MMZ split for V1/V2/V2A/V3A.
-          - machine: hi3516cv200
-            firmware: hi3516cv200
-            mem: 64M
-            append: "console=ttyAMA0,115200 mem=32M root=/dev/ram0 rootfstype=squashfs"
-          # av100 gates again. Its remove_detect rmmod'ed the installed
-          # filenames rather than the names the open_* builds register as;
-          # OpenIPC/firmware#2486 unloads by either, and the row has booted
-          # with no "rmmod: can't unload" since.
-          - machine: hi3516av100
-            firmware: hi3516av100
-            mem: 256M
-            append: "console=ttyAMA0,115200 mem=32M root=/dev/ram0 rootfstype=squashfs"
-          - machine: hi3516cv300
-            firmware: hi3516cv300
-            mem: 128M
-            min_modules: 20
-            append: "console=ttyAMA0,115200 mem=32M root=/dev/ram0 rootfstype=squashfs"
-          - machine: hi3519v101
-            firmware: hi3519v101
-            mem: 64M
-            append: "console=ttyAMA0,115200 mem=32M root=/dev/ram0 rootfstype=squashfs"
-          - machine: hi3516cv500
-            firmware: hi3516cv500
-            mem: 128M
-            append: "console=ttyAMA0,115200 earlyprintk mem=128M root=/dev/ram0 rootfstype=squashfs"
-          # ev200/gk7205v200 (V4 lite, mmz_allocator=hisi): open_rgn.ko
-          # oopses in RGN_Init while load_hisilicon inserts it, so late
-          # init never finishes (#227). Everything still gates except the
-          # late-init checks, which report a warning until that is fixed.
-          - machine: hi3516ev200
-            firmware: hi3516ev200
-            mem: 128M
-            known_late_init_failure: "open_rgn RGN_Init oops (#227)"
-            append: "console=ttyAMA0,115200 earlyprintk mem=96M root=/dev/ram0 rootfstype=squashfs mmz_allocator=hisi mmz=anonymous,0,0x46000000,32M"
-          # gk7205v200 boots the layout real boards ship: 64 MB of DDR,
-          # mem=32M, the MMZ in the other 32M. The image has no U-Boot
-          # environment, so load_goke takes its totalmem default of 64M, and
-          # since OpenIPC/firmware#2623 it trusts the kernel's mem= over osmem;
-          # mem=96M on 128M then reads as more OS memory than the board has.
-          - machine: gk7205v200
-            firmware: gk7205v200
-            mem: 64M
-            known_late_init_failure: "open_rgn RGN_Init oops (#227)"
-            append: "console=ttyAMA0,115200 earlyprintk mem=32M root=/dev/ram0 rootfstype=squashfs mmz_allocator=hisi mmz=anonymous,0,0x42000000,32M"
-          # hi3516ev300_neo board (V4 + CMA). The bootargs match what the
-          # production U-Boot passes: mem=<totalmem> with mmz_allocator=cma
-          # and the MMZ chunk CMA-reserved within that range. The cmdline
-          # exercises the load_hisilicon mem=/totalmem split logic that
-          # OpenIPC/firmware#2059 tracks.
-          - machine: hi3516ev300
-            firmware: hi3516ev300
-            mem: 128M
-            min_modules: 5
-            append: "console=ttyAMA0,115200 panic=20 mem=128M root=/dev/ram0 rootfstype=squashfs mmz_allocator=cma mmz=anonymous,0,0x42000000,96M"
-          # cv200_neo (V2 / ARM926EJ-S, Linux 7.0). Builds from
-          # openhisilicon main carrying the open_v2_shim re-exports
-          # (do_gettimeofday, init_timer_key, register_sysctl_table,
-          # printk, etc.) for the 4.9-compiled blobs. Tarball
-          # `openipc.hi3516cv200-nor-neo.tgz` is published by the
-          # firmware nightly (OpenIPC/firmware#2124). Boots to login,
-          # eth0 gets DHCP from SLIRP, no Oops/panic. load_hisilicon
-          # doesn't load HiSi blobs on neo (kernel-version path
-          # mismatch — separate firmware-side follow-up), so we don't
-          # set min_modules here.
-          - machine: hi3516cv200
-            firmware: hi3516cv200
-            variant: neo
-            mem: 64M
-            append: "console=ttyAMA0,115200 mem=32M root=/dev/ram0 rootfstype=squashfs"
-          # av100_neo (V2A / Cortex-A7, Linux 7.0). Same shape as
-          # cv200_neo but using mainline hi3516av100 SoC support +
-          # hisi_higmac ethernet driver from openipc/linux#44.
-          # Tarball `openipc.hi3516av100-nor-neo.tgz` from firmware
-          # nightly. Same login + DHCP + ping coverage; no module
-          # count assertion (same reason as cv200_neo).
-          - machine: hi3516av100
-            firmware: hi3516av100
-            variant: neo
-            mem: 256M
-            append: "console=ttyAMA0,115200 mem=32M root=/dev/ram0 rootfstype=squashfs"
-          # av200_neo (V3A / Cortex-A7 in QEMU; real silicon is A17+A7
-          # big.LITTLE distinguished from v101 only by SCSYSID0 sub-variant
-          # byte). Kernel 7.0 with the open_v3a_shim re-exports landed in
-          # openhisilicon#188 + the legacy __ksymtab_* preservation fix in
-          # #190. Firmware-side target is OpenIPC/firmware#2137 — tarball
-          # openipc.hi3516av200-nor-neo.tgz is published by the firmware
-          # nightly. mem=128M to match the V3A osmem/totalmem split
-          # load_hisilicon uses (kernel 0x80000000+128M, MMZ at
-          # 0x88000000+384M); higher mem= overlaps MMZ and trips
-          # `MMZ conflict to kernel memory` on insmod.
-          - machine: hi3516av200
-            firmware: hi3516av200
-            variant: neo
-            mem: 256M
-            append: "console=ttyAMA0,115200 mem=128M root=/dev/ram0 rootfstype=squashfs"
+        include: ${{ fromJSON(needs.select.outputs.boot) }}
 
     steps:
       - uses: actions/checkout@v4
@@ -1275,6 +1264,15 @@ jobs:
           cd /tmp/openipc
           sh "$GITHUB_WORKSPACE/.github/fetch-firmware.sh" ${{ matrix.firmware }} ${{ matrix.variant || 'lite' }}
 
+      # The image carries the openhisilicon revision firmware is pinned to.
+      # Without this step the job boots that, and passes whatever the pull
+      # request does to the modules.
+      - name: Download the modules this run built
+        uses: actions/download-artifact@v4
+        with:
+          name: modules-${{ matrix.board }}
+          path: /tmp/openipc
+
       # Inject a tiny S99 init script that emits a serial-console marker
       # with the count of HiSilicon modules currently loaded. Repacks the
       # squashfs so the QEMU boot exercises the real init flow and we can
@@ -1293,6 +1291,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends squashfs-tools
           cd /tmp/openipc
           sudo unsquashfs -d rfs rootfs.squashfs.${{ matrix.firmware }}
+          sudo sh "$GITHUB_WORKSPACE/.github/swap-modules.sh" modules.tar rfs
           sudo tee rfs/etc/init.d/S99lsmodprobe > /dev/null <<'EOS'
           #!/bin/sh
           # CI probe — emits markers for openhisilicon's qemu-boot job to grep.
@@ -1612,6 +1611,8 @@ jobs:
   bootrom-lint:
     name: bootrom RE compile-gate
     runs-on: ubuntu-latest
+    needs: select
+    if: needs.select.outputs.bootrom == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -1639,3 +1640,33 @@ jobs:
               > /tmp/actual-symbols
           diff -u bootrom/hi3516av300/.expected-symbols /tmp/actual-symbols
           echo "ok: re.elf symbol set matches manifest ($(wc -l < /tmp/actual-symbols) functions)"
+
+  #
+  # result
+  #
+  # The one check to require on main. The others come and go with what a
+  # change touches, and a required check that is not started blocks the merge
+  # for good. Skipped jobs are fine here, failed and cancelled ones are not.
+  #
+  result:
+    name: CI result
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - select
+      - toolchain
+      - libraries-header-check
+      - libraries-cross-compile
+      - samples-cross-compile
+      - qemu-ive-ops
+      - qemu-nnie-forward
+      - qemu-boot
+      - bootrom-lint
+    steps:
+      - name: Check every job that ran
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' >/dev/null
+          echo "$NEEDS" | jq -e '.select.result == "success"' >/dev/null
