@@ -70,6 +70,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: select
     if: needs.select.outputs.build != '[]'
+    env:
+      # A build fills ~50 MB; this keeps a few kernels' worth, not all of them.
+      CCACHE_MAXSIZE: 200M
 
     strategy:
       fail-fast: false
@@ -82,6 +85,44 @@ jobs:
 
       - name: Clone firmware
         run: git clone --depth 1 https://github.com/openipc/firmware ../firmware
+
+      # This repo's own code is under a minute of a build that took 7-13; the
+      # rest is the kernel and Buildroot's host tools, the same ones each time.
+      #   - the kernel goes through ccache, which firmware already turns on
+      #     (~35 MB a board). It is keyed on file contents, so a firmware or
+      #     kernel change recompiles exactly what it touched;
+      #   - the host tools (autoconf, bison, xz, ... ~80 MB, alike for every
+      #     board) are mostly configure scripts, which ccache does not help, so
+      #     they are kept as built. Buildroot skips a package whose build and
+      #     per-package directories are there. The key is what they are built
+      #     from.
+      # Only runs outside pull requests save: a pull request's caches are its
+      # own, and would push the shared ones out of the repository's quota.
+      - name: Key the host tools cache
+        id: host
+        run: |
+          cd ../firmware
+          key=$({ git ls-tree HEAD Makefile general/openipc.fragment \
+                      general/external.mk general/package/all-patches
+                  echo "$ImageOS"; gcc --version | head -1; } | sha256sum | cut -c1-16)
+          echo "key=host-tools-$key" >> "$GITHUB_OUTPUT"
+          echo "dir=$(realpath .)/output" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the host tools
+        id: host-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.host.outputs.dir }}/build/host-*
+            ${{ steps.host.outputs.dir }}/per-package/host-*
+          key: ${{ steps.host.outputs.key }}
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ matrix.board }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.board }}-
 
       - name: Setup neo target (EV300, 7.0 kernel)
         if: matrix.kernel == '7.0' && matrix.platform == 'hi3516ev300'
@@ -292,6 +333,24 @@ jobs:
             cat undefined.log >&2
             exit 1
           fi
+
+      - name: Save ccache
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ matrix.board }}-${{ github.run_id }}
+
+      # From one row, so that a board with a smaller set of tools does not
+      # save a short one first.
+      - name: Save the host tools
+        if: github.event_name != 'pull_request' && matrix.board == 'hi3516ev200_lite' && steps.host-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.host.outputs.dir }}/build/host-*
+            ${{ steps.host.outputs.dir }}/per-package/host-*
+          key: ${{ steps.host.outputs.key }}
 
       # The modules as firmware installs them, for the row's qemu-boot job.
       - name: Pack the built modules
