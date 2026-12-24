@@ -8,18 +8,16 @@
 
 #include "hi_comm_video.h"
 
-#ifdef HI_GPIO_I2C
-#include "gpioi2c_ex.h"
-#else
 #include "hi_i2c.h"
-#endif
 
-const unsigned char sensor_i2c_addr = 0x34; /* I2C Address of IMX291 */
+const unsigned int sensor_i2c_addr = 0x34; /* I2C Address of IMX291 */
 const unsigned int sensor_addr_byte = 2;
 const unsigned int sensor_data_byte = 1;
 static int g_fd = -1;
+/* Set by any write that does not reach the sensor. */
+static HI_BOOL g_bWriteFailed = HI_FALSE;
 
-extern WDR_MODE_E genSensorMode;
+extern HI_U8 genSensorMode;
 extern HI_BOOL bSensorInit;
 
 int sensor_i2c_init(void)
@@ -27,15 +25,6 @@ int sensor_i2c_init(void)
 	if (g_fd >= 0) {
 		return 0;
 	}
-#ifdef HI_GPIO_I2C
-	int ret;
-
-	g_fd = open("/dev/gpioi2c_ex", 0);
-	if (g_fd < 0) {
-		printf("Open gpioi2c_ex error!\n");
-		return -1;
-	}
-#else
 	int ret;
 
 	g_fd = open("/dev/i2c-0", O_RDWR);
@@ -47,9 +36,10 @@ int sensor_i2c_init(void)
 	ret = ioctl(g_fd, I2C_SLAVE_FORCE, (sensor_i2c_addr >> 1));
 	if (ret < 0) {
 		printf("CMD_SET_DEV error!\n");
+		close(g_fd);
+		g_fd = -1;
 		return ret;
 	}
-#endif
 
 	return 0;
 }
@@ -73,20 +63,6 @@ int sensor_read_register(int addr)
 
 int sensor_write_register(int addr, int data)
 {
-#ifdef HI_GPIO_I2C
-	i2c_data.dev_addr = sensor_i2c_addr;
-	i2c_data.reg_addr = addr;
-	i2c_data.addr_byte_num = sensor_addr_byte;
-	i2c_data.data = data;
-	i2c_data.data_byte_num = sensor_data_byte;
-
-	ret = ioctl(g_fd, GPIO_I2C_WRITE, &i2c_data);
-
-	if (ret) {
-		printf("GPIO-I2C write faild!\n");
-		return ret;
-	}
-#else
 	int idx = 0;
 	int ret;
 	char buf[8];
@@ -112,11 +88,12 @@ int sensor_write_register(int addr, int data)
 	}
 
 	ret = write(g_fd, buf, (sensor_addr_byte + sensor_data_byte));
-	if (ret < 0) {
+	if (ret != sensor_addr_byte + sensor_data_byte) {
 		printf("I2C_WRITE error!\n");
+		g_bWriteFailed = HI_TRUE;
 		return -1;
 	}
-#endif
+
 	return 0;
 }
 
@@ -146,7 +123,9 @@ static void sensor_1080p_init(HI_U8 u8Frsel, HI_U16 u16Hmax);
 
 void sensor_init(HI_VOID)
 {
-	sensor_i2c_init();
+	if (sensor_i2c_init() != 0)
+		return;
+	g_bWriteFailed = HI_FALSE;
 
 	/* Start from the sensor's own defaults. The table below does not write every
 	   register, and the sensor keeps its power, and so its registers, through a
@@ -163,11 +142,17 @@ void sensor_init(HI_VOID)
 	   through SHS1, which AE drives. */
 	if (WDR_MODE_2To1_FRAME == genSensorMode) {
 		sensor_1080p_init(1, 2200);
-		printf("===IMX291 1080P 60fps 12bit 2to1 frame WDR Init OK!===\n");
 	} else {
 		sensor_1080p_init(2, 4400);
-		printf("===IMX291 1080P 30fps 12bit LINE Init OK!===\n");
 	}
+
+	if (g_bWriteFailed) {
+		printf("===IMX291 init failed: the sensor did not take every register===\n");
+		return;
+	}
+	printf("===IMX291 1080P 12bit %s Init OK!===\n",
+	       WDR_MODE_2To1_FRAME == genSensorMode ? "60fps 2to1 frame WDR" :
+						      "30fps LINE");
 
 	bSensorInit = HI_TRUE;
 }

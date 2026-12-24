@@ -29,8 +29,8 @@ static HI_U16 g_au16SampleRgain[ISP_MAX_DEV_NUM] = { 0 };
 static HI_U16 g_au16SampleBgain[ISP_MAX_DEV_NUM] = { 0 };
 
 extern const unsigned int sensor_i2c_addr;
-extern unsigned int sensor_addr_byte;
-extern unsigned int sensor_data_byte;
+extern const unsigned int sensor_addr_byte;
+extern const unsigned int sensor_data_byte;
 
 #define FULL_LINES_MAX (0x3FFFF)
 
@@ -64,6 +64,10 @@ HI_U8 genSensorMode = WDR_MODE_NONE;
 
 static HI_U32 gu32FullLinesStd = IMX291_VMAX_1080P30_LINEAR;
 static HI_U32 gu32FullLines = IMX291_VMAX_1080P30_LINEAR;
+
+/* Which exposure of a WDR pair AE sends next, and the short one it sent. */
+static HI_BOOL gbShortNext = HI_TRUE;
+static HI_U32 gu32ShortTime = 0;
 
 ISP_SNS_REGS_INFO_S g_stSnsRegsInfo = { 0 };
 ISP_SNS_REGS_INFO_S g_stPreSnsRegsInfo = { 0 };
@@ -219,7 +223,8 @@ static HI_VOID cmos_fps_set(HI_FLOAT f32Fps, AE_SENSOR_DEFAULT_S *pstAeSnsDft)
 
 	switch (gu8SensorImageMode) {
 	case IMX291_SENSOR_1080P_60FPS_WDR_MODE:
-		/* The rate of single exposures, twice that of merged frames. */
+		/* f32Fps is the ISP's rate, which in frame WDR is that of single
+		   exposures: 50 for 25 merged frames. */
 		if ((f32Fps <= 60) && (f32Fps >= 0.22)) {
 			u32VMAX = IMX291_VMAX_1080P60_WDR * 60 / f32Fps;
 		} else {
@@ -274,12 +279,9 @@ static HI_VOID cmos_slow_framerate_set(HI_U32 u32FullLines,
 /* while isp notify ae to update sensor regs, ae call these funcs. */
 static HI_VOID cmos_inttime_update(HI_U32 u32IntTime)
 {
-	static HI_BOOL bShort = HI_TRUE;
-	static HI_U32 u32ShortTime = 0;
 	HI_U32 u32VMAX;
 
 	if (WDR_MODE_2To1_FRAME != genSensorMode) {
-		bShort = HI_TRUE;
 		cmos_shs1_update(0, gu32FullLines, u32IntTime);
 		return;
 	}
@@ -287,12 +289,12 @@ static HI_VOID cmos_inttime_update(HI_U32 u32IntTime)
 	/* IMX291 has no digital overlap: its WDR is whole frames taken in turn,
 	   short then long, which VI merges in pairs. AE calls this once for each,
 	   short first, and the long one's registers go out a frame later. */
-	if (bShort) {
-		u32ShortTime = u32IntTime;
-		bShort = HI_FALSE;
+	if (gbShortNext) {
+		gu32ShortTime = u32IntTime;
+		gbShortNext = HI_FALSE;
 		return;
 	}
-	bShort = HI_TRUE;
+	gbShortNext = HI_TRUE;
 
 	u32VMAX = u32IntTime + 2;
 	if (u32VMAX < gu32FullLinesStd)
@@ -300,7 +302,7 @@ static HI_VOID cmos_inttime_update(HI_U32 u32IntTime)
 	if (u32VMAX > FULL_LINES_MAX)
 		u32VMAX = FULL_LINES_MAX;
 	cmos_vmax_update(u32VMAX);
-	cmos_shs1_update(0, u32VMAX, u32ShortTime);
+	cmos_shs1_update(0, u32VMAX, gu32ShortTime);
 	cmos_shs1_update(5, u32VMAX, u32IntTime);
 
 	return;
@@ -1851,8 +1853,8 @@ HI_VOID cmos_set_pixel_detect(HI_BOOL bEnable)
 
 	} else /* setup for ISP 'normal mode' */
 	{
-		gu32FullLinesStd = (gu32FullLinesStd > 0x1FFFF) ?
-					   0x1FFFF :
+		gu32FullLinesStd = (gu32FullLinesStd > FULL_LINES_MAX) ?
+					   FULL_LINES_MAX :
 					   gu32FullLinesStd;
 		gu32FullLines = gu32FullLinesStd;
 		sensor_write_register(VMAX_ADDR, gu32FullLines & 0xFF);
@@ -1869,6 +1871,7 @@ HI_VOID cmos_set_pixel_detect(HI_BOOL bEnable)
 HI_VOID cmos_set_wdr_mode(HI_U8 u8Mode)
 {
 	bInit = HI_FALSE;
+	gbShortNext = HI_TRUE;
 
 	switch (u8Mode) {
 	case WDR_MODE_NONE:
@@ -2037,6 +2040,8 @@ HI_VOID sensor_global_init(HI_VOID)
 	genSensorMode = WDR_MODE_NONE;
 	gu32FullLinesStd = IMX291_VMAX_1080P30_LINEAR;
 	gu32FullLines = IMX291_VMAX_1080P30_LINEAR;
+	gu8HCGReg = FRSEL_30FPS;
+	gbShortNext = HI_TRUE;
 	bInit = HI_FALSE;
 	bSensorInit = HI_FALSE;
 
