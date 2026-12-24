@@ -214,7 +214,8 @@ two-lane modes 8 and 9 nothing in the sensor runs faster than Sony's tables.
 Like the two-lane modes they are selected by number only, since they sit on
 limits measured on one board. Against the stock `imx335_i2c_5M.ini` each also
 needs `raw_bitness=10` and `DevRect_x=0`, `DevRect_y=0`. A hint whose size,
-rate or WDR mode does not fit falls back to the size-and-rate match. A lower
+rate or WDR mode does not fit is refused, as for the two-lane modes: the
+driver logs what did not fit and the ISP does not start. A lower
 `Isp_FrameRate` lengthens the frame. Mode 12 is the two-lane mode 9's window
 without that mode's faster sensor PLL; it runs at 61 so that a rate tells it
 from mode 11.
@@ -263,14 +264,26 @@ HMAX floors are the last clean value and the first that fails:
   clean frames; only a snapshot shows it. At full size every counter stays
   clean from 3988 down to 3974, and at 3970 VPSS counts a `frame_err` each.
   The two-lane figure of 3984 above was not checked again against a snapshot.
+- **Modes 10 and 11 run below the datasheet's minimum frame for a window**,
+  `VMAX >= AREA3_WIDTH_1 + 96`. They keep 16 and 11 counts over the floor
+  measured on this one board; mode 12 meets the rule:
+
+  | Mode | VMAX | Measured floor | Datasheet minimum |
+  |---|---|---|---|
+  | 10 | 3886 | 3870 | 3904 |
+  | 11 | 3545 | 3534 | 3568 |
+  | 12 | 3105 | 2982 | 3016 |
+
+  Too short a frame gives a black picture with clean counters, so on another
+  board check a snapshot.
 - **Modes 10 and 11 are the largest 4:3 windows on a 16-pixel grid** that
   reach 50 and 60 fps with about 2% of HMAX over majestic's floor. Mode 10
   keeps 8 counts of HMAX and 16 of VMAX, mode 11 keeps 7 and 11, mode 12
   keeps 10 and 123.
 - The ISP clock and the sensor's input clock come from one PLL, so the HMAX
   floor is a ratio of two counters and not an analog limit.
-- The windows start 4 pixels left of the centre, the nearest 12-pixel step
-  of `HTRIMMING_START`.
+- Modes 10 and 12 start 4 pixels left of the centre and mode 11 starts 8:
+  `HTRIMMING_START` moves in 12-pixel steps and is rounded down.
 
 ### Why not the full picture
 

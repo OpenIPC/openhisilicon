@@ -391,7 +391,11 @@ static td_void cmos_config_vmax(ot_isp_sns_state *sns_state, td_u32 vmax)
  * The two-lane window (mode 9) is a crop too but is not listed: it runs
  * stretched through VMAX like the full-frame modes, and that was measured on
  * a Hi3516CV613 -- 50, 30 and 5 fps (VMAX up to 12x the table's) and slow
- * shutter at 18 fps, every frame through VI and VPSS, picture intact. */
+ * shutter at 18 fps, every frame through VI and VPSS, picture intact.
+ *
+ * The four-lane windows (modes 10 to 12) are left out for the same reason,
+ * measured on a Hi3516CV610: 30 and 25 fps with VMAX doubled and slow shutter
+ * down to 39 fps, picture intact. */
 static td_bool imx335_is_crop_mode(td_u8 img_mode)
 {
     return ((img_mode == IMX335_60FPS_CROPPED_1080P_MODE) ||
@@ -1323,10 +1327,14 @@ static td_s32 cmos_isp_set_image_mode(ot_vi_pipe vi_pipe, const ot_isp_cmos_sns_
         }
         if (bad == TD_NULL) {
             image_mode = hint;
-        } else if (imx335_is_2lane_mode(hint) == TD_TRUE) {
-            /* Every mode the auto-match below could pick instead drives four
-             * lanes, which a two-lane board receives as nothing but CRC errors. */
-            isp_err_trace("imx335 2-lane mode %u: %s not supported: asked wdr %d, %ux%u at %f fps; "
+        } else if (imx335_is_hint_only_mode(hint) == TD_TRUE) {
+            /* The auto-match below must not stand in for these. Instead of a
+             * two-lane mode it could only pick one that drives four lanes,
+             * which a two-lane board receives as nothing but CRC errors.
+             * Instead of a four-lane window it would pick by the size asked
+             * for, which can be a 12-bit mode under a receiver set up for
+             * 10 bits. Say what did not fit and refuse. */
+            isp_err_trace("imx335 mode %u: %s not supported: asked wdr %d, %ux%u at %f fps; "
                 "the mode is wdr %d, %ux%u at %f..%f fps\n", hint, bad, sns_state->wdr_mode,
                 sns_image_mode->width, sns_image_mode->height, sns_image_mode->fps,
                 m->wdr_mode, m->width, m->height, m->min_fps, m->max_fps);

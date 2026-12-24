@@ -134,10 +134,14 @@ static cis_reg_cfg imx335_full_5m_10bit_40fps[] = {
  * A W x H window centred on the picture, written on top of a full-size table.
  * Window registers by the datasheet rules the flex mode uses:
  *
- *   HNUM = W + 24, HTRIMMING_START = 48 + the 12-pixel step nearest the centre
+ *   HNUM = W + 24, HTRIMMING_START = 48 + the centred offset rounded down to
+ *   a 12-pixel step
  *   Y_OUT_SIZE = H + 20, AREA3_WIDTH_1 = 2 * Y_OUT_SIZE
  *   AREA3_ST_ADR_1 = 176 + (1944 - H)
  *   UNREAD_ED_ADR = AREA3_ST_ADR_1 + AREA3_WIDTH_1 + 208
+ *
+ * The datasheet's rule for the frame, VMAX >= AREA3_WIDTH_1 + 96, is not
+ * checked here: HMAX and VMAX are the caller's.
  *
  * SHR0 leaves about 500 lines of exposure for the first frame.
  */
@@ -194,6 +198,11 @@ static cis_reg_cfg imx335_full_5m_10bit_40fps[] = {
  *   under waybeam only.
  * - The VMAX floor is the window's rows plus 51, in half rows. Under it the
  *   picture is black while every counter stays clean.
+ * - The 50 and 60 fps windows run BELOW the datasheet's minimum frame for a
+ *   window, VMAX >= AREA3_WIDTH_1 + 96: 3886 against 3904 and 3545 against
+ *   3568. They keep 16 and 11 counts over the floor measured here, on one
+ *   board. The 61 fps window meets the rule (3105 against 3016). On another
+ *   board, check a snapshot and not the counters.
  * - Both floors together give the full picture 49.23 fps (378 * 3990) under
  *   waybeam and 48.2 under majestic, the most this SoC takes from it. Sony's
  *   own 60 fps setting (1188 Mbps a lane, HMAX 275, VMAX 4500) arrives at VI
@@ -203,7 +212,9 @@ static cis_reg_cfg imx335_full_5m_10bit_40fps[] = {
  *   that reach their rate with about 2% of HMAX over majestic's floor: 8
  *   counts and 16 of VMAX for the first, 7 and 11 for the second. The 61 fps
  *   window keeps 10 and 123.
- * - All three start 4 pixels left of the centre, the nearest 12-pixel step.
+ * - The 50 and 61 fps windows start 4 pixels left of the centre and the
+ *   60 fps one 8: HTRIMMING_START moves in 12-pixel steps and is rounded
+ *   down.
  *
  * Each held its rate for 3 minutes from a clean start under waybeam and under
  * majestic, no frame lost and no MIPI or VPSS error: 9036, 10842 and 11020
