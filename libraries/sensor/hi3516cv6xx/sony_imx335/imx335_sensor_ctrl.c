@@ -590,6 +590,27 @@ td_s32 imx335_init(cis_info *cis)
             len = (td_u32)(sizeof(imx335_full_5m_10bit_40fps) / sizeof(imx335_full_5m_10bit_40fps[0]));
             mode_name = "IMX335_60FPS_FULL_1944P_MODE";
             break;
+        case IMX335_2512X1884_10BIT_MODE:
+            cfg = imx335_full_5m_10bit_40fps;
+            len = (td_u32)(sizeof(imx335_full_5m_10bit_40fps) / sizeof(imx335_full_5m_10bit_40fps[0]));
+            delta = imx335_2512x1884_50fps_delta;
+            delta_len = (td_u32)(sizeof(imx335_2512x1884_50fps_delta) / sizeof(imx335_2512x1884_50fps_delta[0]));
+            mode_name = "IMX335_2512X1884_10BIT_MODE";
+            break;
+        case IMX335_2288X1716_10BIT_MODE:
+            cfg = imx335_full_5m_10bit_40fps;
+            len = (td_u32)(sizeof(imx335_full_5m_10bit_40fps) / sizeof(imx335_full_5m_10bit_40fps[0]));
+            delta = imx335_2288x1716_60fps_delta;
+            delta_len = (td_u32)(sizeof(imx335_2288x1716_60fps_delta) / sizeof(imx335_2288x1716_60fps_delta[0]));
+            mode_name = "IMX335_2288X1716_10BIT_MODE";
+            break;
+        case IMX335_2560X1440_10BIT_MODE:
+            cfg = imx335_full_5m_10bit_40fps;
+            len = (td_u32)(sizeof(imx335_full_5m_10bit_40fps) / sizeof(imx335_full_5m_10bit_40fps[0]));
+            delta = imx335_2560x1440_61fps_delta;
+            delta_len = (td_u32)(sizeof(imx335_2560x1440_61fps_delta) / sizeof(imx335_2560x1440_61fps_delta[0]));
+            mode_name = "IMX335_2560X1440_10BIT_MODE";
+            break;
         case IMX335_5M_30FPS_10BIT_2LANE_MODE:
             cfg = imx335_2lane_5m30_10bit;
             len = (td_u32)(sizeof(imx335_2lane_5m30_10bit) / sizeof(imx335_2lane_5m30_10bit[0]));

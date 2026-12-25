@@ -44,10 +44,10 @@ extern "C" {
         } \
     } while (0)
 
-/* Up to ten image modes per sensor; the imx335 driver uses all ten (four
- * pre-existing linear modes, 2592x1520, flexible window-crop, three 2-lane
- * 5M modes and a 2-lane 2560x1440 window). */
-#define SENSOR_MODE_MAX 10
+/* Up to thirteen image modes per sensor; the imx335 driver uses all of them
+ * (four pre-existing linear modes, 2592x1520, flexible window-crop, three
+ * 2-lane 5M modes, a 2-lane 2560x1440 window and three 4-lane windows). */
+#define SENSOR_MODE_MAX 13
 
 /* common I2C bus config */
 #define I2C_DEV_FILE_NUM     16
