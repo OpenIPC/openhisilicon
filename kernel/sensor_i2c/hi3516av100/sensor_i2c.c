@@ -10,14 +10,10 @@
 #include <linux/delay.h>
 #include "isp_ext.h"
 
-/* HiSi vendor i2c flags don't exist in mainline. Fall back to 0 — sensors
- * that require 16-bit register addressing will be broken at runtime
- * (not at build); needs follow-up for true 16-bit support. */
+/* The vendor kernel's i2c takes the register and data widths as message
+ * flags. A mainline one has neither: build standard messages there. */
 #ifndef I2C_M_16BIT_REG
-#define I2C_M_16BIT_REG 0
-#endif
-#ifndef I2C_M_16BIT_DATA
-#define I2C_M_16BIT_DATA 0
+#include "../sensor_i2c_send.h"
 #endif
 
 /* i2c_new_device() removed in 5.x — replaced by i2c_new_client_device()
@@ -33,6 +29,7 @@ static struct i2c_board_info hi_info =
 
 static struct i2c_client *sensor_client;
 
+#ifdef I2C_M_16BIT_REG
 int hi_i2c_read(unsigned char dev_addr, unsigned int reg_addr, 
                 unsigned int reg_addr_num, unsigned int data_byte_num);
 
@@ -161,6 +158,17 @@ int hi_i2c_read(unsigned char dev_addr, unsigned int reg_addr,
 	return ret_data;
 }
 
+#else /* a mainline kernel */
+
+int hi_sensor_i2c_write(unsigned char dev_addr,
+                        unsigned int reg_addr, unsigned int reg_addr_num,
+                        unsigned int data, unsigned int data_byte_num)
+{
+    return sensor_i2c_send(sensor_client->adapter, dev_addr, reg_addr,
+                           reg_addr_num, data, data_byte_num);
+}
+#endif
+
 static int hi_dev_isp_register(void)
 {
     ISP_BUS_CALLBACK_S stBusCb = {0};
@@ -185,9 +193,27 @@ static int hi_dev_init(void)
 
     // use i2c0
     i2c_adap = i2c_get_adapter(0);
+    if (!i2c_adap)
+    {
+        printk(KERN_ERR "sensor_i2c: no I2C bus 0\n");
+        return -ENODEV;
+    }
 	sensor_client = i2c_new_device(i2c_adap, &hi_info);
 
 	i2c_put_adapter(i2c_adap);
+    /* NULL on 4.9, an ERR_PTR from i2c_new_client_device() on newer kernels */
+    if (IS_ERR_OR_NULL(sensor_client))
+    {
+        printk(KERN_ERR "sensor_i2c: cannot add the sensor client on I2C bus 0\n");
+        return sensor_client ? PTR_ERR(sensor_client) : -ENODEV;
+    }
+#ifndef I2C_M_16BIT_REG
+    if (sensor_i2c_send_init())
+    {
+        i2c_unregister_device(sensor_client);
+        return -ENOMEM;
+    }
+#endif
     hi_dev_isp_register();
 
     printk(KERN_INFO "load sensor_i2c.ko ...OK!\n");
@@ -196,6 +222,16 @@ static int hi_dev_init(void)
 
 static void hi_dev_exit(void)
 {
+    ISP_BUS_CALLBACK_S stNoBusCb = {0};
+
+    /* the ISP must not call a module that is gone */
+    if (CKFN_ISP_RegisterBusCallBack())
+    {
+        CALL_ISP_RegisterBusCallBack(0, ISP_BUS_TYPE_I2C, &stNoBusCb);
+    }
+#ifndef I2C_M_16BIT_REG
+    sensor_i2c_send_exit();
+#endif
     i2c_unregister_device(sensor_client);
     printk(KERN_INFO "unload sensor_i2c.ko ...OK!\n");
 }

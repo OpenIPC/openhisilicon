@@ -17,23 +17,18 @@
  * bypassing i2c-core's rt_mutex_trylock so it is safe from the ISP_ISR
  * hot path. The vendor uapi i2c.h also defines I2C_M_16BIT_REG and
  * I2C_M_16BIT_DATA so the controller can switch reg/data width per
- * transfer. On mainline kernels neither exists; we fall back to the
- * standard i2c API (which WARNs from atomic context via
- * rt_mutex_trylock — see OpenIPC/firmware#2144) and lose true 16-bit
- * sensor addressing until a kernel-side patch lands.
+ * transfer. On mainline kernels neither exists: sensor_i2c_send.h builds
+ * standard messages and sends those of the ISP_ISR from a workqueue.
  *
- * Gate the entire compat shim on the I2C_M_16BIT_REG macro — it is
- * the only macro symbol the vendor provides that the preprocessor can
- * see. The function symbol `hi_i2c_master_send` is an extern, so a
- * naive `#ifndef hi_i2c_master_send` triggers the macro fallback even
- * on the vendor kernel, silently routing all sensor writes through
- * rt_mutex_trylock and making AE writes fail from ISR context.
+ * Tell the two apart by the I2C_M_16BIT_REG macro -- it is the only
+ * macro symbol the vendor provides that the preprocessor can see. The
+ * function symbol `hi_i2c_master_send` is an extern, so a naive
+ * `#ifndef hi_i2c_master_send` takes the vendor kernel for a mainline
+ * one, silently routing all sensor writes through rt_mutex_trylock and
+ * making AE writes fail from ISR context (OpenIPC/firmware#2144).
  */
 #ifndef I2C_M_16BIT_REG
-#define hi_i2c_master_send i2c_master_send
-#define hi_i2c_master_recv i2c_master_recv
-#define I2C_M_16BIT_REG 0
-#define I2C_M_16BIT_DATA 0
+#include "../sensor_i2c_send.h"
 #endif
 
 /* i2c_new_device() removed in 5.x — replaced by i2c_new_client_device()
@@ -49,6 +44,7 @@ static struct i2c_board_info hi_info =
 
 static struct i2c_client *sensor_client;
 
+#ifdef I2C_M_16BIT_REG
 int hi_i2c_read(unsigned char dev_addr, unsigned int reg_addr,
                 unsigned int reg_addr_num, unsigned int data_byte_num);
 
@@ -177,6 +173,17 @@ int hi_i2c_read(unsigned char dev_addr, unsigned int reg_addr,
 	return ret_data;
 }
 
+#else /* a mainline kernel */
+
+int hi_sensor_i2c_write(unsigned char dev_addr,
+                        unsigned int reg_addr, unsigned int reg_addr_num,
+                        unsigned int data, unsigned int data_byte_num)
+{
+    return sensor_i2c_send(sensor_client->adapter, dev_addr, reg_addr,
+                           reg_addr_num, data, data_byte_num);
+}
+#endif
+
 /*
  * Hand the ISP our write function through himedia (himedia_isp_bus.h), not
  * through open_isp's g_stIspExpFunc: this module uses the GPL-only I2C
@@ -214,6 +221,13 @@ static int hi_dev_init(void)
         printk(KERN_ERR "sensor_i2c: cannot add the sensor client on I2C bus 0\n");
         return sensor_client ? PTR_ERR(sensor_client) : -ENODEV;
     }
+#ifndef I2C_M_16BIT_REG
+    if (sensor_i2c_send_init())
+    {
+        i2c_unregister_device(sensor_client);
+        return -ENOMEM;
+    }
+#endif
     hi_dev_isp_register();
 
     printk(KERN_INFO "load sensor_i2c.ko ...OK!\n");
@@ -223,6 +237,9 @@ static int hi_dev_init(void)
 static void hi_dev_exit(void)
 {
     himedia_isp_bus_withdraw(0, ISP_BUS_TYPE_I2C, &stNoBusCb);
+#ifndef I2C_M_16BIT_REG
+    sensor_i2c_send_exit();
+#endif
     i2c_unregister_device(sensor_client);
     printk(KERN_INFO "unload sensor_i2c.ko ...OK!\n");
 }
