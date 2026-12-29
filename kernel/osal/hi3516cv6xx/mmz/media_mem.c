@@ -688,16 +688,34 @@ ot_mmz_t *ot_mmz_find(unsigned long gfp, const char *mmz_name)
 }
 EXPORT_SYMBOL(ot_mmz_find);
 
+/*
+ * Where media memory starts. open_ive, the only caller, asks once at load and
+ * from then on refuses every buffer below the answer. Under hybrid a buffer
+ * may come from any zone, and set_allocator puts the CMA zone below the
+ * carve-out, so the answer has to be the lowest zone, not the one named:
+ * otherwise what spilled into the CMA zone is ERR_IVE_ILLEGAL_PARAM for good,
+ * and motion detection with it (OpenIPC/firmware#3186).
+ */
 unsigned long ot_mmz_get_phys(const char *zone_name)
 {
     ot_mmz_t *zone = NULL;
+    ot_mmz_t *p = NULL;
+    unsigned long start;
 
     zone = ot_mmz_find(0, zone_name);
-    if (zone != NULL) {
-        return zone->phys_start;
+    if (zone == NULL) {
+        return 0;
     }
 
-    return 0;
+    start = zone->phys_start;
+    if (g_hybrid) {
+        down(&g_mmz_lock);
+        osal_list_for_each_entry(p, &g_mmz_list, list) {
+            start = min(start, p->phys_start);
+        }
+        up(&g_mmz_lock);
+    }
+    return start;
 }
 EXPORT_SYMBOL(ot_mmz_get_phys);
 
