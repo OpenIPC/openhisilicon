@@ -234,7 +234,7 @@ EXPORT_SYMBOL(of_property_read_u32_array);
  * are: other size, and directories linked through .child. */
 struct ctl_table_header *register_sysctl_table(struct ctl_table *table)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 	return hi49_register_sysctl("", table);
 #else
 	return register_sysctl("hisi", table);
@@ -248,7 +248,7 @@ struct ctl_path {
 struct ctl_table_header *register_sysctl_paths(const struct ctl_path *path,
 					       struct ctl_table *table)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 	struct ctl_table_header *h;
 	char *p = kstrdup("", GFP_KERNEL), *q;
 

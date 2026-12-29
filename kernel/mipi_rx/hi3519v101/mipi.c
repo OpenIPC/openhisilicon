@@ -51,6 +51,14 @@ unsigned int mipi1_irq = MIPI1_IRQ;
  * kernels hand out interrupt numbers as they are used, so there the two come
  * from the device tree.
  */
+static void mipi_put_irqs(void)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0)
+    irq_dispose_mapping(mipi0_irq);
+    irq_dispose_mapping(mipi1_irq);
+#endif
+}
+
 static int mipi_find_irqs(void)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0)
@@ -66,6 +74,7 @@ static int mipi_find_irqs(void)
     of_node_put(np);
     if (!mipi0_irq || !mipi1_irq)
     {
+        mipi_put_irqs();
         return -1;
     }
 #endif
@@ -2449,6 +2458,7 @@ int mipi_init(void)
     if (NULL == s_pstHiMipiDevice)
     {
         HI_ERR("mipi: create device failed\n");
+        mipi_put_irqs();
         return -1;
     }
     s_pstHiMipiDevice->fops  = &hi_mipi_fops;
@@ -2460,6 +2470,7 @@ int mipi_init(void)
         osal_destroydev(s_pstHiMipiDevice);
         s_pstHiMipiDevice = NULL;
         HI_ERR("Kernel: register mipi device failed!");
+        mipi_put_irqs();
         return -1;
     }
 
@@ -2526,6 +2537,7 @@ MIPI_INIT_FAIL1:
     osal_deregisterdevice(s_pstHiMipiDevice);
     osal_destroydev(s_pstHiMipiDevice);
     s_pstHiMipiDevice = NULL;
+    mipi_put_irqs();
     
     return ret;
 }
@@ -2543,6 +2555,7 @@ void mipi_exit(void)
     {
         osal_free_irq(mipi1_irq, mipi_interrupt_route);
     }
+    mipi_put_irqs();
 
     osal_deregisterdevice(s_pstHiMipiDevice);
     osal_destroydev(s_pstHiMipiDevice);

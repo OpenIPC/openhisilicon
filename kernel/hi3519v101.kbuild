@@ -87,11 +87,14 @@ obj-m += $(PREFIX)v3a_shim.o
 BLOB_DIR = obj/hi3519v101
 BLOB_VENDOR_KVER = 3.18.20
 BLOB_LEGACY_PARAMS = y
-# Calls that need translating on another kernel (osal_v3a_shim/abi318.c)
+# Calls that need translating on another kernel (osal_v3a_shim/abi318.c, which
+# like the rest of the shim is for 5.0 and later)
+ifneq ($(filter-out 3 4,$(VERSION)),)
 BLOB_REDEFINE_PREFIX = hi318_
 BLOB_REDEFINE = osal_platform_driver_register osal_platform_driver_unregister \
 	__platform_driver_register platform_driver_unregister \
 	osal_ioremap osal_iounmap devm_ioremap_resource
+endif
 include $(src)/blob_relink.kbuild
 V101_BLOB_DIR = $(BLOB_DIR_USE)
 V101_INIT_DIR = init/hi3519v101

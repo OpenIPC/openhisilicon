@@ -201,23 +201,25 @@ EXPORT_SYMBOL(hi318_devm_ioremap_resource);
 
 void hi318_osal_iounmap(void *addr)
 {
-	struct hi318_map *m, *found = NULL;
+	struct device *dev = NULL;
+	struct hi318_map *m;
 
+	if (!addr)
+		return;
+	/* The record itself belongs to devres, which may free it once the
+	 * lock is dropped. */
 	mutex_lock(&hi318_lock);
 	list_for_each_entry(m, &hi318_maps, node)
 		if (m->addr == (void __iomem *)addr) {
-			found = m;
+			dev = m->dev;
+			m->addr = NULL;
 			break;
 		}
 	mutex_unlock(&hi318_lock);
-	if (found) {
-		struct device *dev = found->dev;
-
-		devm_release_action(dev, hi318_map_forget, found);
+	if (dev)
 		devm_iounmap(dev, (void __iomem *)addr);
-	} else {
+	else
 		iounmap((void __iomem *)addr);
-	}
 }
 EXPORT_SYMBOL(hi318_osal_iounmap);
 
