@@ -2975,24 +2975,6 @@ static int ISP_DRV_Init(void)
         return -ENOMEM;
     }
 
-    /* enable port0 int & isp int */
-    u32VicapIntMask = HW_REG(IO_ADDRESS_PORT(VICAP_HD_MASK));
-    HW_REG(IO_ADDRESS_PORT(VICAP_HD_MASK)) = (u32VicapIntMask | 0x10100);
-
-    HW_REG(IO_ADDRESS_PORT(VI_PT0_INT_MASK)) = (VI_PT0_INT_FSTART);
-
-    HW_REG(IO_ADDRESS_PORT(ISP_INT_MASK)) = (0x0);
-
-    if (request_irq(isp_irq, ISP_ISR, IRQF_SHARED, "ISP", (void*)&g_astIspDrvCtx))
-    {
-        printk(KERN_ERR  "ISP Register Interrupt Failed!\n");
-        iounmap(reg_vicap_base_va);
-        reg_vicap_base_va = HI_NULL;
-        iounmap(reg_isp_base_va);
-        reg_isp_base_va = HI_NULL;
-        return -EAGAIN;
-    }
-
     init_waitqueue_head(&g_astIspDrvCtx[0].stIspWait);
     init_waitqueue_head(&g_astIspDrvCtx[0].stIspWaitVd);
     g_astIspDrvCtx[0].bEdge = HI_FALSE;
@@ -3027,6 +3009,26 @@ static int ISP_DRV_Init(void)
     }
 
     SyncTaskInit(0);
+
+    /* enable port0 int & isp int */
+    u32VicapIntMask = HW_REG(IO_ADDRESS_PORT(VICAP_HD_MASK));
+    HW_REG(IO_ADDRESS_PORT(VICAP_HD_MASK)) = (u32VicapIntMask | 0x10100);
+
+    HW_REG(IO_ADDRESS_PORT(VI_PT0_INT_MASK)) = (VI_PT0_INT_FSTART);
+
+    HW_REG(IO_ADDRESS_PORT(ISP_INT_MASK)) = (0x0);
+
+    if (request_irq(isp_irq, ISP_ISR, IRQF_SHARED, "ISP", (void*)&g_astIspDrvCtx))
+    {
+        printk(KERN_ERR  "ISP Register Interrupt Failed!\n");
+        CMPI_MmzFree(g_astIspDrvCtx[0].stStatShadowMem.u32PhyAddr, g_astIspDrvCtx[0].stStatShadowMem.pVirtAddr);
+        ISP_ACM_DRV_Exit();
+        iounmap(reg_vicap_base_va);
+        reg_vicap_base_va = HI_NULL;
+        iounmap(reg_isp_base_va);
+        reg_isp_base_va = HI_NULL;
+        return -EAGAIN;
+    }
 
     return 0;
 }
