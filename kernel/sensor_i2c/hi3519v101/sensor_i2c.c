@@ -186,6 +186,12 @@ static int __init hi_dev_init(void)
     for(i = 0;i<I2C_MAX_NUM;i++)
 	{
 		i2c_adap = i2c_get_adapter(i);
+		if (NULL == i2c_adap)
+		{
+			/* hi_sensor_i2c_write() refuses a bus with no client */
+			printk("hi_sensor_i2c: no I2C bus %d\n", i);
+			continue;
+		}
 		sensor_client[i] = i2c_new_device(i2c_adap, &hi_info);
 
 		i2c_put_adapter(i2c_adap);

@@ -13,19 +13,17 @@
 #include <linux/types.h>
 #include <linux/version.h>
 
-/* See base_init.c for the >= 5.0 gate rationale. */
+/* See base_init.c for the >= 5.0 gate rationale. The first three are module
+ * parameters too; the blob's own __param table declares them. */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
 
 extern int vi_vpss_online;
-module_param(vi_vpss_online, int, 0444);
 COMPAT_REEXPORT_BLOB_SYMBOL(vi_vpss_online);
 
 extern int en_online_delayint;
-module_param(en_online_delayint, int, 0444);
 COMPAT_REEXPORT_BLOB_SYMBOL(en_online_delayint);
 
 extern unsigned int mem_total;
-module_param(mem_total, uint, 0444);
 COMPAT_REEXPORT_BLOB_SYMBOL(mem_total);
 
 extern void *reg_crg_base_va;

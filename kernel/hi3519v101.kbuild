@@ -78,7 +78,7 @@ CFLAGS_osal_v3a_shim/v3a_shim.o := \
 	-Dmodule_put=__v3a_shim_module_put_unused_inline \
 	-Dtry_module_get=__v3a_shim_try_module_get_unused_inline \
 	-D__mutex_init=__v3a_shim_mutex_init_unused_inline
-$(PREFIX)v3a_shim-objs := osal_v3a_shim/v3a_shim.o
+$(PREFIX)v3a_shim-objs := osal_v3a_shim/v3a_shim.o osal_v3a_shim/abi318.o osal_v2_shim/sysctl49.o
 obj-m += $(PREFIX)v3a_shim.o
 
 # --- Blob modules (pre-built .o + init wrapper) ---
@@ -86,6 +86,12 @@ obj-m += $(PREFIX)v3a_shim.o
 # relinkable copies without the SDK kernel's struct module (blob_relink.kbuild).
 BLOB_DIR = obj/hi3519v101
 BLOB_VENDOR_KVER = 3.18.20
+BLOB_LEGACY_PARAMS = y
+# Calls that need translating on another kernel (osal_v3a_shim/abi318.c)
+BLOB_REDEFINE_PREFIX = hi318_
+BLOB_REDEFINE = osal_platform_driver_register osal_platform_driver_unregister \
+	__platform_driver_register platform_driver_unregister \
+	osal_ioremap osal_iounmap devm_ioremap_resource
 include $(src)/blob_relink.kbuild
 V101_BLOB_DIR = $(BLOB_DIR_USE)
 V101_INIT_DIR = init/hi3519v101
