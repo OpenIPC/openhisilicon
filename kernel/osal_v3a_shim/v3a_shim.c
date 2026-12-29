@@ -26,7 +26,7 @@
  *      lowercase cmpi_* renames the V3A vendor SDK introduced).
  *
  * Must load BEFORE any V3A blob module (load_hisilicon order:
- * open_osal → open_v3a_shim → open_sys_config → open_base → ...).
+ * open_v3a_shim → open_osal → open_base → open_sys → ...).
  */
 
 #include <linux/module.h>
@@ -34,6 +34,7 @@
 #include <linux/printk.h>
 #include <linux/timer.h>
 #include <linux/sysctl.h>
+#include "../osal_v2_shim/abi49.h"
 #include <linux/string.h>
 #include <linux/types.h>
 #include <linux/version.h>
@@ -180,7 +181,10 @@ EXPORT_SYMBOL(__mutex_init);
  * extern legacy symbol declarations below don't collide with the
  * (now renamed) header inlines. Best-effort no-op for QEMU boot — the
  * blobs call these for /dev/* misc-device refcounts and the kernel
- * has its own internal refcount independently. */
+ * has its own internal refcount independently.
+ *
+ * Only without CONFIG_MODULE_UNLOAD: with it the kernel exports both. */
+#ifndef CONFIG_MODULE_UNLOAD
 #undef module_put
 void __v3a_shim_module_put_impl(struct module *module)
 {
@@ -198,6 +202,7 @@ bool __v3a_shim_try_module_get_impl(struct module *module)
 extern bool try_module_get(struct module *module)
 	__attribute__((alias("__v3a_shim_try_module_get_impl")));
 EXPORT_SYMBOL(try_module_get);
+#endif /* !CONFIG_MODULE_UNLOAD */
 
 /* warn_slowpath_null (renamed warn_slowpath_fmt in 5.x). The replacement
  * __warn_printk() is not exported either, so just emit a plain printk
@@ -223,33 +228,41 @@ int of_property_read_u32_array(const struct device_node *np,
 }
 EXPORT_SYMBOL(of_property_read_u32_array);
 
-/* register_sysctl_table — removed in 6.6 (commit c1d967dd49a3). Best
- * effort: count entries and register flat under /proc/sys/hisi/. */
+/* register_sysctl_table, register_sysctl_paths — removed in 6.6 (commit
+ * c1d967dd49a3). base refuses to load when the first returns NULL. The
+ * tables are the blob's 3.18 ones, which today's kernel cannot read as they
+ * are: other size, and directories linked through .child. */
 struct ctl_table_header *register_sysctl_table(struct ctl_table *table)
 {
-	int count = 0;
-	while (table && table[count].procname)
-		count++;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
-	return register_sysctl_sz("hisi", table, count);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
+	return hi49_register_sysctl("", table);
 #else
 	return register_sysctl("hisi", table);
 #endif
 }
 EXPORT_SYMBOL(register_sysctl_table);
 
-/* register_sysctl_paths (removed 6.6 — same flat handling as _table). */
 struct ctl_path {
 	const char *procname;
 };
 struct ctl_table_header *register_sysctl_paths(const struct ctl_path *path,
 					       struct ctl_table *table)
 {
-	int count = 0;
-	while (table && table[count].procname)
-		count++;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
-	return register_sysctl_sz("hisi", table, count);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
+	struct ctl_table_header *h;
+	char *p = kstrdup("", GFP_KERNEL), *q;
+
+	for (; p && path->procname; path++) {
+		q = *p ? kasprintf(GFP_KERNEL, "%s/%s", p, path->procname)
+		       : kstrdup(path->procname, GFP_KERNEL);
+		kfree(p);
+		p = q;
+	}
+	if (!p)
+		return NULL;
+	h = hi49_register_sysctl(p, table);
+	kfree(p);
+	return h;
 #else
 	return register_sysctl("hisi", table);
 #endif

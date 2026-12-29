@@ -723,12 +723,18 @@ static int piris_probe(struct platform_device *pdev)
 	struct resource *mem;
     int i;
 
+    /*
+     * One GPIO block serves every device. devm_ioremap_resource() would claim
+     * it, which fails for the second device (and beside a GPIO driver).
+     */
+    mem = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+    if (!mem)
+            return -ENODEV;
     for (i = 0; i < PIRIS_MAX_DEV_NUM; i++)
     {
-        mem = platform_get_resource(pdev, IORESOURCE_MEM, 0);
-        reg_pirisI_base_va[i] = devm_ioremap_resource(&pdev->dev, mem);
-        if (IS_ERR(reg_pirisI_base_va[i]))
-                return PTR_ERR(reg_pirisI_base_va[i]);
+        reg_pirisI_base_va[i] = devm_ioremap(&pdev->dev, mem->start, resource_size(mem));
+        if (!reg_pirisI_base_va[i])
+                return -ENOMEM;
 
         //printk("++++++++++ reg_pirisI_base_va = %p\n",reg_pirisI_base_va[i]);
     }    

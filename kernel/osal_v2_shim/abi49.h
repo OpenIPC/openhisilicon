@@ -11,7 +11,7 @@
 gfp_t hi49_gfp(u32 flags49);
 
 struct ctl_table_header;
-/* Register a blob's 4.9 ctl_table tree (cv200_shim.c's sysctl exports). */
+/* Register a blob's 3.18 or 4.9 ctl_table tree (sysctl49.c). */
 struct ctl_table_header *hi49_register_sysctl(const char *path,
 					      const void *table49);
 

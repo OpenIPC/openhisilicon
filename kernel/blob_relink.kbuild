@@ -13,7 +13,7 @@
 #                     because the call passes a structure whose layout
 #                     changed (see osal_v2_shim/abi49.c, osal_v1_shim/abi30.c)
 #   BLOB_REDEFINE_PREFIX  hi49_ unless set
-#   BLOB_LEGACY_PARAMS    set for blobs older than 3.11, whose 16-byte struct
+#   BLOB_LEGACY_PARAMS    set for blobs older than 4.2, whose 16-byte struct
 #                     kernel_param scripts/legacy_param.py rewrites
 #
 # and use $(BLOB_DIR_USE) in every <mod>-objs afterwards.

@@ -20,6 +20,11 @@
  */
 
 #include <linux/module.h>
+#include <linux/version.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0)
+#include <linux/of.h>
+#include <linux/of_irq.h>
+#endif
 
 #include "hi_osal.h"
 #include "hi_mipi.h"
@@ -40,6 +45,41 @@ extern void mipi_drv_exit_reg(void);
 #define MIPI1_IRQ           61
 unsigned int mipi0_irq = MIPI0_IRQ;
 unsigned int mipi1_irq = MIPI1_IRQ;
+
+/*
+ * 60 and 61 are GIC SPI 28 and 29 as the SDK's 3.18 kernel numbers them. Later
+ * kernels hand out interrupt numbers as they are used, so there the two come
+ * from the device tree.
+ */
+static void mipi_put_irqs(void)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0)
+    irq_dispose_mapping(mipi0_irq);
+    irq_dispose_mapping(mipi1_irq);
+#endif
+}
+
+static int mipi_find_irqs(void)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0)
+    struct device_node *np;
+
+    np = of_find_compatible_node(NULL, NULL, "hisilicon,hi35xx_mipi");
+    if (!np)
+    {
+        return -1;
+    }
+    mipi0_irq = irq_of_parse_and_map(np, 0);
+    mipi1_irq = irq_of_parse_and_map(np, 1);
+    of_node_put(np);
+    if (!mipi0_irq || !mipi1_irq)
+    {
+        mipi_put_irqs();
+        return -1;
+    }
+#endif
+    return 0;
+}
 
 #define MIPI_ENABLE_PROC_FS
 
@@ -2408,10 +2448,17 @@ int mipi_init(void)
 
     HI_MSG("mipi_init\n");
 
+    if (0 != mipi_find_irqs())
+    {
+        HI_ERR("mipi: no interrupts in the device tree\n");
+        return -1;
+    }
+
     s_pstHiMipiDevice = osal_createdev(MIPI_DEV_NAME);
     if (NULL == s_pstHiMipiDevice)
     {
         HI_ERR("mipi: create device failed\n");
+        mipi_put_irqs();
         return -1;
     }
     s_pstHiMipiDevice->fops  = &hi_mipi_fops;
@@ -2423,6 +2470,7 @@ int mipi_init(void)
         osal_destroydev(s_pstHiMipiDevice);
         s_pstHiMipiDevice = NULL;
         HI_ERR("Kernel: register mipi device failed!");
+        mipi_put_irqs();
         return -1;
     }
 
@@ -2436,7 +2484,7 @@ int mipi_init(void)
     ret = osal_request_irq(mipi0_irq, mipi_interrupt_route, NULL, "mipi0_int", mipi_interrupt_route);
     if (0 != ret)
     {
-        HI_ERR("mipi: failed to register IRQ(%d)\n", MIPI0_IRQ);
+        HI_ERR("mipi: failed to register IRQ(%d)\n", mipi0_irq);
         goto MIPI_INIT_FAIL1;
     }
     if (COMBO_MAX_DEV_NUM >= 2)
@@ -2444,7 +2492,7 @@ int mipi_init(void)
         ret = osal_request_irq(mipi1_irq, mipi_interrupt_route, 0, "mipi1_int", mipi_interrupt_route);
         if (0 != ret)
         {
-            HI_ERR("mipi: failed to register IRQ(%d)\n", MIPI1_IRQ);
+            HI_ERR("mipi: failed to register IRQ(%d)\n", mipi1_irq);
             goto MIPI_INIT_FAIL2;
         }
     }
@@ -2479,16 +2527,17 @@ MIPI_INIT_FAIL3:
 #endif
     if (COMBO_MAX_DEV_NUM >= 2)
     {
-        osal_free_irq(MIPI1_IRQ, NULL);
+        osal_free_irq(mipi1_irq, mipi_interrupt_route);
     }
 
 MIPI_INIT_FAIL2:
-    osal_free_irq(MIPI0_IRQ, NULL);
+    osal_free_irq(mipi0_irq, mipi_interrupt_route);
 
 MIPI_INIT_FAIL1:
     osal_deregisterdevice(s_pstHiMipiDevice);
     osal_destroydev(s_pstHiMipiDevice);
     s_pstHiMipiDevice = NULL;
+    mipi_put_irqs();
     
     return ret;
 }
@@ -2501,11 +2550,12 @@ void mipi_exit(void)
 #endif
 #endif
 
-    osal_free_irq(MIPI0_IRQ, mipi_interrupt_route);
+    osal_free_irq(mipi0_irq, mipi_interrupt_route);
     if (COMBO_MAX_DEV_NUM >= 2)
     {
-        osal_free_irq(MIPI1_IRQ, mipi_interrupt_route);
+        osal_free_irq(mipi1_irq, mipi_interrupt_route);
     }
+    mipi_put_irqs();
 
     osal_deregisterdevice(s_pstHiMipiDevice);
     osal_destroydev(s_pstHiMipiDevice);

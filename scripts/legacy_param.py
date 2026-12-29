@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# legacy_param.py -- rewrite a pre-3.11 module object's __param table for a
+# legacy_param.py -- rewrite a pre-4.2 module object's __param table for a
 #                    modern kernel
 #
 # Usage: scripts/legacy_param.py OBJCOPY "CC AFLAGS" LD in.o out.o
@@ -8,6 +8,7 @@
 # before any of the module's code runs, so a vendor blob built for 3.0 cannot
 # be helped at run time: its 16-byte struct kernel_param
 #     { name, ops, u16 perm, u16 flags, arg }
+# (3.18: u16 perm, s8 level, u8 flags; still 16 bytes, no mod)
 # is not the 20-byte one a modern kernel reads
 #     { name, mod, ops, u16 perm, s8 level, u8 flags, arg }
 # and "insmod open_mmz mmz=..." oopses in parse_args().
