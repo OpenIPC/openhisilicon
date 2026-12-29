@@ -124,8 +124,9 @@ static int hisi_hwrng_clock_on(void)
 
 /*
  * Returns the bytes read, or -EIO when every word came out the same: that is
- * a block that is not running, not chance. A request too short to tell is
- * compared with one more word.
+ * a block that is not running, not chance. Only a one-word request is
+ * compared with the next word: a block that wakes up after a longer batch
+ * does not make the words before random.
  */
 static int hisi_hwrng_fill(struct hisi_hwrng *h, void *buf, size_t max)
 {
@@ -144,7 +145,9 @@ static int hisi_hwrng_fill(struct hisi_hwrng *h, void *buf, size_t max)
 		out[n / sizeof(u32)] = v;
 		n += sizeof(u32);
 	}
-	if (n && !varies && readl(h->data) == first) {
+	if (n == sizeof(u32))
+		varies = readl(h->data) != first;
+	if (n && !varies) {
 		pr_warn_ratelimited("hisi-hwrng: TRNG stuck at 0x%08x, not used\n",
 				    first);
 		return -EIO;
