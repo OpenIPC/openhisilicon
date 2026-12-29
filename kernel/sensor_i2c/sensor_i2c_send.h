@@ -18,6 +18,7 @@
 #include <linux/interrupt.h>
 #include <linux/preempt.h>
 #include <linux/printk.h>
+#include <linux/rcupdate.h>
 #include <linux/spinlock.h>
 #include <linux/workqueue.h>
 
@@ -121,9 +122,13 @@ static int sensor_i2c_send_init(void)
 	return sensor_i2c_queue.wq ? 0 : -ENOMEM;
 }
 
-/* Only once the ISP can no longer call, and before the clients go. */
+/*
+ * Call it after taking the callback back from the ISP and before the clients
+ * go. The ISP's interrupt may still be in the callback on another CPU.
+ */
 static void sensor_i2c_send_exit(void)
 {
+	synchronize_rcu(); /* also waits for interrupt handlers */
 	destroy_workqueue(sensor_i2c_queue.wq);
 }
 

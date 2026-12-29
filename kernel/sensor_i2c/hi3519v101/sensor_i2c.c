@@ -254,7 +254,10 @@ static void __exit hi_dev_exit(void)
 #endif
 	for(i = 0; i<I2C_MAX_NUM;i++)
 	{
-		i2c_unregister_device(sensor_client[i]);
+		if (sensor_client[i])
+		{
+			i2c_unregister_device(sensor_client[i]);
+		}
 	}
 
     printk("remove hi_sensor_i2c.ko OK!!\n");
