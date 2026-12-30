@@ -124,46 +124,23 @@ jobs:
           key: ccache-${{ matrix.board }}-${{ github.run_id }}
           restore-keys: ccache-${{ matrix.board }}-
 
+      # Firmware's own defconfig and kernel config, untouched: a module built
+      # against another config has another vermagic, and the image's kernel
+      # refuses it.
       - name: Setup neo target (EV300, 7.0 kernel)
         if: matrix.kernel == '7.0' && matrix.platform == 'hi3516ev300'
         run: |
           cd ../firmware
-          BRANCH="upstream-patches"
-
-          # Use the upstream-patches branch (7.0-rc6 base + BVT patches)
-          if [ ! -f br-ext-chip-hisilicon/configs/hi3516ev300_neo_defconfig ]; then
-            cp br-ext-chip-hisilicon/configs/hi3516ev300_lite_defconfig \
-               br-ext-chip-hisilicon/configs/hi3516ev300_neo_defconfig
-          fi
-
-          # Point to upstream-patches kernel
-          sed -i "s|BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION=.*|BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION=\"https://github.com/openipc/linux/archive/${BRANCH}.tar.gz\"|" \
-             br-ext-chip-hisilicon/configs/hi3516ev300_neo_defconfig
-          sed -i 's|BR2_LINUX_KERNEL_UIMAGE=y|BR2_LINUX_KERNEL_IMAGE_TARGET_CUSTOM=y\nBR2_LINUX_KERNEL_IMAGE_TARGET_NAME="zImage"|' \
-             br-ext-chip-hisilicon/configs/hi3516ev300_neo_defconfig
-          sed -i 's|VARIANT="lite"|VARIANT="neo"|' \
-             br-ext-chip-hisilicon/configs/hi3516ev300_neo_defconfig
-          echo 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL)/package/all-patches-neo"' >> \
-             br-ext-chip-hisilicon/configs/hi3516ev300_neo_defconfig
-
-          # Kernel config
-          cp br-ext-chip-hisilicon/board/hi3516ev200/hi3516ev300.generic.config \
-             br-ext-chip-hisilicon/board/hi3516ev200/hi3516ev300.neo.config
-          printf '%s\n' \
-            '# CONFIG_DEBUG_KERNEL is not set' \
-            'CONFIG_CMDLINE="earlycon=pl011,0x12040000"' \
-            'CONFIG_CMDLINE_EXTEND=y' \
-            >> br-ext-chip-hisilicon/board/hi3516ev200/hi3516ev300.neo.config
-          sed -i 's|hi3516ev300.generic.config|hi3516ev300.neo.config|' \
-             br-ext-chip-hisilicon/configs/hi3516ev300_neo_defconfig
-
-          # Neo patches dir
           mkdir -p general/package/all-patches-neo/linux
           for d in general/package/all-patches/*/; do
             name=$(basename "$d")
-            [ "$name" != "linux" ] && ln -sf "../all-patches/$name" "general/package/all-patches-neo/$name"
+            [ "$name" != "linux" ] && [ ! -e "general/package/all-patches-neo/$name" ] && \
+              ln -sf "../all-patches/$name" "general/package/all-patches-neo/$name"
           done
-
+          if [ ! -f br-ext-chip-hisilicon/configs/hi3516ev300_neo_defconfig ]; then
+            echo "ERROR: hi3516ev300_neo_defconfig not found in firmware repo" >&2
+            exit 1
+          fi
           sed -i 's|cat $(CONFIG) $(PWD)/general/openipc.fragment|cat $(PWD)/general/openipc.fragment $(CONFIG)|' Makefile
 
       - name: Setup neo target (CV500, 7.0 kernel)
