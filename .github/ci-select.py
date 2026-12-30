@@ -123,9 +123,12 @@ BOOT = [
     # and the MMZ chunk CMA-reserved within that range. The cmdline
     # exercises the load_hisilicon mem=/totalmem split logic that
     # OpenIPC/firmware#2059 tracks.
-    # The lite image: the neo one does not pass here as published
-    # (load_hisilicon's "rmmod: can't unload", #62).
     dict(board="hi3516ev300_lite", machine="hi3516ev300", firmware="hi3516ev300", mem="128M", min_modules=5,
+         append="console=ttyAMA0,115200 panic=20 mem=128M root=/dev/ram0 rootfstype=squashfs mmz_allocator=cma mmz=anonymous,0,0x42000000,96M"),
+    # ev300_neo itself, with its modules loaded: it hung in open_sys.ko on
+    # every camera (OpenIPC/firmware#3399) while only the lite image booted
+    # here. The emulator stops at a block whose clock is off, as silicon does.
+    dict(board="hi3516ev300_neo", machine="hi3516ev300", variant="neo", firmware="hi3516ev300", mem="128M", min_modules=30,
          append="console=ttyAMA0,115200 panic=20 mem=128M root=/dev/ram0 rootfstype=squashfs mmz_allocator=cma mmz=anonymous,0,0x42000000,96M"),
     # cv200_neo (V2 / ARM926EJ-S, Linux 7.0). Builds from
     # openhisilicon main carrying the open_v2_shim re-exports
