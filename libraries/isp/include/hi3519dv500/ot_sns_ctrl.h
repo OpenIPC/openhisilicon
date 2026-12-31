@@ -68,6 +68,7 @@ extern ot_isp_sns_obj g_sns_os04a10_obj;
 extern ot_isp_sns_obj g_sns_imx347_slave_obj;
 extern ot_isp_sns_obj g_sns_os04a10_slave_obj;
 extern ot_isp_sns_obj g_sns_imx515_obj;
+extern ot_isp_sns_obj g_sns_imx585_obj;
 extern ot_isp_sns_obj g_sns_sc450ai_obj;
 extern ot_isp_sns_obj g_sns_sc850sl_obj;
 extern ot_isp_sns_obj g_sns_gst412c_obj;
