@@ -209,8 +209,8 @@ EV200, the side-by-side porting diffs, and how to identify which SDK a
 sensor driver found online came from — see
 [**docs/sensor-driver-api.md**](docs/sensor-driver-api.md).
 
-| Manufacturer | Sensor | CV100 | CV200 | AV100 | CV300 | 3519V101 | CV500 | EV200 | CV6xx |
-|---|---|---|---|---|---|---|---|---|---|
+| Manufacturer | Sensor | CV100 | CV200 | AV100 | CV300 | 3519V101 | CV500 | EV200 | CV6xx | DV500 |
+|---|---|---|---|---|---|---|---|---|---|---|
 | **Sony** | IMX104 | x | | | | | | | |
 | | IMX117 | | | x | | | | | |
 | | IMX122 | x | | | | | | | |
@@ -228,12 +228,15 @@ sensor driver found online came from — see
 | | IMX326 | | | | | x | | | |
 | | IMX327 | | | | | x | x | x | |
 | | IMX335 | | | | | | x | x | x |
+| | IMX347 | | | | | | | | | x |
 | | IMX385 | | | | x | x | | | |
 | | IMX390 | | | | | | x | | |
 | | IMX415 | | | | | | x | | x |
 | | IMX458 | | | | | | x | | |
+| | IMX515 | | | | | | | | | x |
+| | [IMX585](libraries/sensor/hi3519dv500/sony_imx585/README.md) | | | | | | | | | x |
 | | IMX662 | | | | | | | | x |
-| | IMX664 | | | | | | | | x |
+| | IMX664 | | | | | | | | x | x |
 | | IMX675 | | | | | | | | x |
 | | IMX678 | | | | | | | | x |
 | | ICX692 | x | | | | | | | |
@@ -250,10 +253,12 @@ sensor driver found online came from — see
 | | OV9732 | | x | | | | | | |
 | | OV9750 | | x | | | | | | |
 | | OV9752 | | x | | | | | | |
+| | OS04A10 | | | | | | | | | x |
 | | OS04B10 | | | | | | x | | |
 | | OS04D10 | | | | | | | | x |
 | | OS05A | | | | | x | x | x | |
 | | OS08A | | | | | x | x | | |
+| | OS08A20 | | | | | | | | | x |
 | **SmartSens** | SC1135 | | x | | | | | | |
 | | SC2035 | | x | | | | | | |
 | | SC2135 | | x | | | | | | |
@@ -263,9 +268,9 @@ sensor driver found online came from — see
 | | SC4236 | | | x | | | | x | |
 | | SC431HAI | | | | | | | | x |
 | | SC4336P | | | | | | | | x |
-| | SC450AI | | | | | | | | x |
+| | SC450AI | | | | | | | | x | x |
 | | SC500AI | | | | | | | | x |
-| | SC850SL | | | | | | | | x |
+| | SC850SL | | | | | | | | x | x |
 | **Panasonic** | MN34031 | x | | | | | | | |
 | | MN34041 | x | | | | | | | |
 | | MN34220 | | | x | | | x | | |
@@ -285,6 +290,7 @@ sensor driver found online came from — see
 | **ImageDesign** | MIS20S1 | | | | | | | | x |
 | **CVSENS** | CV2003 | | | | | | | | x |
 | **ViSemi** | VS4388 | | | | | | | | x |
+| **GST** | GST412C | | | | | | | | | x |
 
 Each sensor has `.so` (shared) and `.a` (static) library builds. The goal is to eventually unify sensor drivers across platforms where the same sensor model is used.
 
