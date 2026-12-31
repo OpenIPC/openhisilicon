@@ -52,6 +52,8 @@ sensor init. Use the test pattern on a running linear pipe.
 
 **Linear AUTO** enters HCG at index 64 and exits below 51. A fixed
 51-step offset (15.3 dB) corrects the brightness jumps measured with V39.
+Forced LCG and HCG allow 150 analogue and 90 digital steps so their
+sum fits the 240-step gain register. AUTO keeps 140 digital steps.
 
 <details>
 <summary>Register and tuning sources</summary>

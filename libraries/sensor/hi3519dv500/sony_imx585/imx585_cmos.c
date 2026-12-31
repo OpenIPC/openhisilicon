@@ -274,6 +274,16 @@ static td_u32 max_again(ot_vi_pipe pipe)
     return g_sns_state[pipe].img_mode == IMX585_MODE_DOL2 ? 100 : 150;
 }
 
+static td_u32 max_dgain(ot_vi_pipe pipe)
+{
+    if (g_sns_state[pipe].hdr)
+        return 0;
+    /* Fixed LCG and HCG write the analogue index without AUTO's offset. */
+    if (g_conversion[pipe] != IMX585_AUTO)
+        return MAX_GAIN_CODE - max_again(pipe);
+    return MAX_DGAIN_INDEX;
+}
+
 td_s32 imx585_set_hdr(ot_vi_pipe pipe, const imx585_hdr_config *c)
 {
     ot_isp_sns_state *sns = imx585_get_ctx(pipe);
@@ -340,7 +350,7 @@ static td_s32 cmos_get_ae_default(ot_vi_pipe pipe, ot_isp_ae_sensor_default *ae)
     ae->max_again = ae->max_again_target = sns->hdr || sns->img_mode == IMX585_MODE_DOL2 ?
         gain_table[max_again(pipe)] : 182272;
     ae->min_dgain = ae->min_dgain_target = 1024;
-    ae->max_dgain = ae->max_dgain_target = sns->hdr ? 1024 : 128914;
+    ae->max_dgain = ae->max_dgain_target = gain_table[max_dgain(pipe)];
     ae->isp_dgain_shift = 8;
     ae->min_isp_dgain_target = 1 << ae->isp_dgain_shift;
     ae->max_isp_dgain_target = 2 << ae->isp_dgain_shift;
@@ -479,7 +489,7 @@ static void cmos_dgain_calc_table(ot_vi_pipe pipe, td_u32 *linear, td_u32 *index
     ot_isp_sns_state *sns = imx585_get_ctx(pipe);
 
     if (sns)
-        calc_gain(linear, index, 0, (sns->hdr ? 0 : MAX_DGAIN_INDEX));
+        calc_gain(linear, index, 0, max_dgain(pipe));
 }
 
 static void cmos_gains_update(ot_vi_pipe pipe, td_u32 again, td_u32 dgain)
@@ -492,8 +502,8 @@ static void cmos_gains_update(ot_vi_pipe pipe, td_u32 again, td_u32 dgain)
         again = min_again(pipe);
     if (again > max_again(pipe))
         again = max_again(pipe);
-    if (dgain > (sns->hdr ? 0 : MAX_DGAIN_INDEX))
-        dgain = (sns->hdr ? 0 : MAX_DGAIN_INDEX);
+    if (dgain > max_dgain(pipe))
+        dgain = max_dgain(pipe);
     if (!sns->hdr && sns->img_mode != IMX585_MODE_DOL2 && g_conversion[pipe] == IMX585_AUTO)
         again = convert_gain(again, &g_hcg[pipe]);
     g_gain[pipe] = again + dgain;
