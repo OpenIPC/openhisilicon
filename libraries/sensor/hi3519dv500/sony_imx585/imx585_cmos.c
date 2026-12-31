@@ -26,6 +26,7 @@ static ot_isp_sns_state g_sns_state[OT_ISP_MAX_PIPE_NUM];
 static ot_isp_drc_attr g_dol2_drc[OT_ISP_MAX_PIPE_NUM];
 static ot_isp_gamma_attr g_dol2_gamma[OT_ISP_MAX_PIPE_NUM];
 static td_u8 g_registered[OT_ISP_MAX_PIPE_NUM];
+static td_u8 g_requested_wdr[OT_ISP_MAX_PIPE_NUM];
 static td_u32 g_pending_short[OT_ISP_MAX_PIPE_NUM];
 static td_u32 g_gain[OT_ISP_MAX_PIPE_NUM];
 static td_bool g_hcg[OT_ISP_MAX_PIPE_NUM];
@@ -136,6 +137,7 @@ static void select_readout(ot_vi_pipe pipe, td_u8 mode, td_u32 lines)
         g_gain[pipe] = 0;
     }
     g_pending_short[pipe] = 0;
+    g_requested_wdr[pipe] = sns->wdr_mode;
     sns->fl_std = lines;
     set_lines(sns, lines);
     sns->init = TD_FALSE;
@@ -156,24 +158,29 @@ static void sensor_global_init(ot_vi_pipe pipe)
 static td_s32 cmos_set_image_mode(ot_vi_pipe pipe, const ot_isp_cmos_sns_image_mode *req)
 {
     ot_isp_sns_state *sns = imx585_get_ctx(pipe);
-    td_u8 mode;
+    td_u8 mode, wdr;
     td_u32 lines;
 
-    if (!sns || !req)
+    if (!sns)
+        return TD_FAILURE;
+    /* Consume the request once. On rejection keep the current WDR and AE. */
+    wdr = g_requested_wdr[pipe];
+    g_requested_wdr[pipe] = sns->wdr_mode;
+    if (!req)
         return TD_FAILURE;
     if (req->width == 3840 && req->height == 2160) {
-        if (sns->wdr_mode == OT_WDR_MODE_2To1_LINE && req->sns_mode != IMX585_LINEAR)
+        if (wdr == OT_WDR_MODE_2To1_LINE && req->sns_mode != IMX585_LINEAR)
             goto unsupported;
         switch (req->sns_mode) {
         case IMX585_LINEAR:
-            mode = sns->wdr_mode == OT_WDR_MODE_NONE ? IMX585_MODE_FULL : IMX585_MODE_DOL2;
+            mode = wdr == OT_WDR_MODE_NONE ? IMX585_MODE_FULL : IMX585_MODE_DOL2;
             break;
         case IMX585_RAW10: mode = IMX585_MODE_RAW10; break;
         case IMX585_CLEAR_HDR: mode = IMX585_MODE_HDR12; break;
         case IMX585_CLEAR_HDR16: mode = IMX585_MODE_HDR16; break;
         default: goto unsupported;
         }
-    } else if (req->width == 1920 && req->height == 1080 && sns->wdr_mode == OT_WDR_MODE_NONE) {
+    } else if (req->width == 1920 && req->height == 1080 && wdr == OT_WDR_MODE_NONE) {
         if (req->sns_mode == IMX585_LINEAR)
             mode = req->fps > 30 ? IMX585_MODE_CROP60 : IMX585_MODE_CROP;
         else if (req->sns_mode == IMX585_BINNING)
@@ -193,7 +200,7 @@ static td_s32 cmos_set_image_mode(ot_vi_pipe pipe, const ot_isp_cmos_sns_image_m
 
 unsupported:
     isp_err_trace("IMX585: unsupported %ux%u at %.2f fps, sns_mode %u, WDR %u\n",
-                  req->width, req->height, req->fps, req->sns_mode, sns->wdr_mode);
+                  req->width, req->height, req->fps, req->sns_mode, wdr);
     return TD_FAILURE;
 }
 
@@ -204,17 +211,13 @@ static td_s32 cmos_set_wdr_mode(ot_vi_pipe pipe, td_u8 mode)
     mode &= 0x3f;
     if (!sns)
         return TD_FAILURE;
-    if (mode != sns->wdr_mode) {
-        if (mode == OT_WDR_MODE_NONE) {
-            select_readout(pipe, IMX585_MODE_FULL, 2250);
-        } else if (mode == OT_WDR_MODE_2To1_LINE && sns->img_mode == IMX585_MODE_FULL && sns->fl_std == 2250) {
-            select_readout(pipe, IMX585_MODE_DOL2, 4500);
-        } else {
-            isp_err_trace("IMX585: unsupported WDR mode %u for readout %u\n", mode, sns->img_mode);
-            return TD_FAILURE;
-        }
+    if (mode != OT_WDR_MODE_NONE && mode != OT_WDR_MODE_2To1_LINE) {
+        g_requested_wdr[pipe] = sns->wdr_mode;
+        isp_err_trace("IMX585: unsupported WDR mode %u\n", mode);
+        return TD_FAILURE;
     }
-    g_pending_short[pipe] = 0;
+    /* The ISP supplies the destination size and fps in set_image_mode. */
+    g_requested_wdr[pipe] = mode;
     return TD_SUCCESS;
 }
 

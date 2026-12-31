@@ -23,6 +23,11 @@ The default is 3840×2160 linear RAW12 at 30 fps.
 
 Clear HDR combines both gains on VC0 and still needs colour tuning.
 
+When switching WDR, call `pfn_cmos_set_wdr_mode` before
+`pfn_cmos_set_image_mode`. The latter validates the full request, including
+the 4K30 restriction for DOL2. If it fails, the previous readout stays
+selected. Repeat both calls to retry a WDR change.
+
 ## SIP-K585K5 receiver
 
 | Setting | Value |
