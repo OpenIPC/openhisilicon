@@ -53,6 +53,7 @@ extern ot_isp_sns_commbus g_imx585_bus[OT_ISP_MAX_PIPE_NUM];
 extern imx585_hdr_config g_imx585_hdr[OT_ISP_MAX_PIPE_NUM];
 extern td_bool g_imx585_clamp[OT_ISP_MAX_PIPE_NUM];
 extern td_bool g_imx585_failed[OT_ISP_MAX_PIPE_NUM];
+extern td_s32 g_imx585_exit_status[OT_ISP_MAX_PIPE_NUM];
 extern td_bool g_imx585_calibrating[OT_ISP_MAX_PIPE_NUM];
 
 ot_isp_sns_state *imx585_get_ctx(ot_vi_pipe pipe);

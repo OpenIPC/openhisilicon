@@ -33,6 +33,8 @@ static imx585_conversion_gain g_conversion[OT_ISP_MAX_PIPE_NUM];
 imx585_hdr_config g_imx585_hdr[OT_ISP_MAX_PIPE_NUM];
 td_bool g_imx585_clamp[OT_ISP_MAX_PIPE_NUM];
 td_bool g_imx585_failed[OT_ISP_MAX_PIPE_NUM];
+/* The SDK can call the void exit hook before unregistering the sensor. */
+td_s32 g_imx585_exit_status[OT_ISP_MAX_PIPE_NUM];
 td_bool g_imx585_calibrating[OT_ISP_MAX_PIPE_NUM];
 
 ot_isp_sns_state *imx585_get_ctx(ot_vi_pipe pipe)
@@ -699,8 +701,8 @@ static td_s32 sensor_unregister_callback(ot_vi_pipe pipe, ot_isp_3a_alg_lib *ae,
         imx585_exit(pipe);
         if (ret == TD_SUCCESS)
             g_registered[pipe] &= ~ISP_REGISTERED;
-        else if (first == TD_SUCCESS)
-            first = ret;
+        if (first == TD_SUCCESS)
+            first = ret != TD_SUCCESS ? ret : g_imx585_exit_status[pipe];
     }
     return first;
 }
@@ -746,6 +748,7 @@ static td_s32 sensor_register_callback(ot_vi_pipe pipe, ot_isp_3a_alg_lib *ae, o
     if ((unsigned int)pipe >= OT_ISP_MAX_PIPE_NUM || g_registered[pipe] || !ae || !awb)
         return TD_FAILURE;
     g_imx585_failed[pipe] = TD_FALSE;
+    g_imx585_exit_status[pipe] = TD_SUCCESS;
     g_imx585_clamp[pipe] = TD_TRUE;
     /* ISP can call sns_global_init synchronously while registering. */
     g_registered[pipe] = ISP_REGISTERED;

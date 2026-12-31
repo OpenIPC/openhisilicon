@@ -235,11 +235,20 @@ void imx585_exit(ot_vi_pipe pipe)
     if (!sns)
         return;
     if (g_fd[pipe] >= 0) {
-        restore_pattern(pipe);
-        apply_clamp(pipe, TD_TRUE);
-        if (g_previous_mode[pipe] != IMX585_MODE_FULL && stop_master(pipe) == TD_SUCCESS)
-            restore_mode(pipe);
-        close(g_fd[pipe]);
+        int ret = stop_master(pipe);
+
+        /* Only reprogram the readout in standby. Always release the bus. */
+        if (ret == TD_SUCCESS)
+            ret = restore_mode(pipe);
+        if (restore_pattern(pipe) != TD_SUCCESS)
+            ret = TD_FAILURE;
+        if (apply_clamp(pipe, TD_TRUE) != TD_SUCCESS)
+            ret = TD_FAILURE;
+        if (close(g_fd[pipe]) < 0)
+            ret = TD_FAILURE;
+        g_imx585_exit_status[pipe] = ret;
+        if (ret != TD_SUCCESS)
+            isp_err_trace("IMX585: pipe %d shutdown failed\n", pipe);
     }
     g_imx585_calibrating[pipe] = TD_FALSE;
     g_fd[pipe] = -1;
@@ -250,8 +259,6 @@ void imx585_exit(ot_vi_pipe pipe)
 static void abort_stream(ot_vi_pipe pipe)
 {
     g_imx585_failed[pipe] = TD_TRUE;
-    if (g_fd[pipe] >= 0)
-        stop_master(pipe);
     imx585_exit(pipe);
 }
 
