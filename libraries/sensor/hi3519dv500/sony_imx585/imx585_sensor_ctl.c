@@ -278,11 +278,11 @@ void imx585_restart(ot_vi_pipe pipe)
         abort_stream(pipe);
 }
 
-static int write_orientation(ot_vi_pipe pipe)
+static int write_orientation(ot_vi_pipe pipe, ot_isp_sns_mirrorflip_type orientation)
 {
-    if (write_reg(pipe, HREVERSE, !!(g_orientation[pipe] & ISP_SNS_MIRROR)) != TD_SUCCESS)
+    if (write_reg(pipe, HREVERSE, !!(orientation & ISP_SNS_MIRROR)) != TD_SUCCESS)
         return TD_FAILURE;
-    return write_reg(pipe, VREVERSE, !!(g_orientation[pipe] & ISP_SNS_FLIP));
+    return write_reg(pipe, VREVERSE, !!(orientation & ISP_SNS_FLIP));
 }
 
 /* Preserve the power-on orientation until the host requests a change. */
@@ -294,10 +294,18 @@ void imx585_mirror_flip(ot_vi_pipe pipe, ot_isp_sns_mirrorflip_type orientation)
         return;
     if (!g_orientation_set[pipe] && orientation == ISP_SNS_NORMAL)
         return;
-    g_orientation[pipe] = orientation;
+    /* A failed second transfer can leave just one axis reversed. Retry the
+     * pair once, then restore the last setting without interrupting AE. */
     g_orientation_set[pipe] = TD_TRUE;
-    if (sns->init)
-        write_orientation(pipe);
+    if (sns->init && write_orientation(pipe, orientation) != TD_SUCCESS &&
+        write_orientation(pipe, orientation) != TD_SUCCESS) {
+        if (write_orientation(pipe, g_orientation[pipe]) != TD_SUCCESS)
+            isp_err_trace("IMX585: pipe %d orientation unknown after rollback failure\n", pipe);
+        else
+            isp_err_trace("IMX585: pipe %d orientation change rolled back\n", pipe);
+        return;
+    }
+    g_orientation[pipe] = orientation;
 }
 
 static int write_ae(ot_vi_pipe pipe)
@@ -414,7 +422,7 @@ void imx585_init(ot_vi_pipe pipe)
     if (write_mode(pipe, sns->img_mode) != TD_SUCCESS ||
         apply_clamp(pipe, g_imx585_clamp[pipe]) != TD_SUCCESS ||
         write_ae(pipe) != TD_SUCCESS ||
-        (g_orientation_set[pipe] && write_orientation(pipe) != TD_SUCCESS) ||
+        (g_orientation_set[pipe] && write_orientation(pipe, g_orientation[pipe]) != TD_SUCCESS) ||
         start_master(pipe) != TD_SUCCESS ||
         write_reg(pipe, 0x30a4, 0x0a) != TD_SUCCESS)
         goto fail;
