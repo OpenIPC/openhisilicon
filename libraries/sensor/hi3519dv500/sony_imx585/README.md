@@ -37,6 +37,18 @@ selected. Repeat both calls to retry a WDR change.
 | Crop Y at 4K | 20 |
 | Crop Y at 1080p | 0 if RX filters DT `0x37`. If accepted as RAW12, use 10 for binning or 20 for crop |
 
+## Shutdown
+
+The ISP exit callback closes I²C without stopping the master. VI may
+still need frame interrupts to drain the pipe. To stop the sensor
+explicitly, call `pfn_standby` after VI drains and before ISP exit.
+The next init checks for a previous readout in standby, including
+when a new process takes over. A failed init still attempts to stop
+the master and releases the bus.
+
+Restore any test pattern or disabled clamp before unloading the
+library. Their saved register values are local to the process.
+
 ## Optional controls
 
 Serialize [control calls](imx585_cmos.h) with ISP callbacks.

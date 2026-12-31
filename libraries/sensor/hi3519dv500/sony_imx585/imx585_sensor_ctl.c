@@ -213,6 +213,14 @@ static int restore_mode(ot_vi_pipe pipe)
 
     switch (g_previous_mode[pipe]) {
     case IMX585_MODE_FULL:
+        /* A new ISP process may have inherited a live sensor. Check WDMODE,
+         * WINMODE and ADBIT in standby. On read failure program the defaults. */
+        if (imx585_read_register(pipe, 0x301a) != 0 &&
+            write_table(pipe, normal, ARRAY_LEN(normal)) != TD_SUCCESS)
+            return TD_FAILURE;
+        if (imx585_read_register(pipe, 0x3018) != 0x10 ||
+            imx585_read_register(pipe, 0x3022) != 2)
+            return write_table(pipe, full_scan, ARRAY_LEN(full_scan));
         return TD_SUCCESS;
     case IMX585_MODE_HDR12:
     case IMX585_MODE_HDR16:
@@ -234,24 +242,15 @@ void imx585_exit(ot_vi_pipe pipe)
 
     if (!sns)
         return;
-    if (g_fd[pipe] >= 0) {
-        int ret = stop_master(pipe);
-
-        /* Only reprogram the readout in standby. Always release the bus. */
-        if (ret == TD_SUCCESS)
-            ret = restore_mode(pipe);
-        if (restore_pattern(pipe) != TD_SUCCESS)
-            ret = TD_FAILURE;
-        if (apply_clamp(pipe, TD_TRUE) != TD_SUCCESS)
-            ret = TD_FAILURE;
-        if (close(g_fd[pipe]) < 0)
-            ret = TD_FAILURE;
-        g_imx585_exit_status[pipe] = ret;
-        if (ret != TD_SUCCESS)
-            isp_err_trace("IMX585: pipe %d shutdown failed\n", pipe);
+    /* ISP can exit before VI drains its last frames. Leave the master
+     * running and defer readout changes to the next init in standby. */
+    if (g_fd[pipe] >= 0 && close(g_fd[pipe]) < 0) {
+        g_imx585_exit_status[pipe] = TD_FAILURE;
+        isp_err_trace("IMX585: pipe %d I2C close failed\n", pipe);
     }
     g_imx585_calibrating[pipe] = TD_FALSE;
     g_fd[pipe] = -1;
+    g_previous_mode[pipe] = IMX585_MODE_FULL;
     sns->init = TD_FALSE;
     sns->sync_init = TD_FALSE;
 }
@@ -259,6 +258,13 @@ void imx585_exit(ot_vi_pipe pipe)
 static void abort_stream(ot_vi_pipe pipe)
 {
     g_imx585_failed[pipe] = TD_TRUE;
+    /* A failed setup must not leave a partially programmed stream live. */
+    if (stop_master(pipe) != TD_SUCCESS || restore_mode(pipe) != TD_SUCCESS)
+        g_imx585_exit_status[pipe] = TD_FAILURE;
+    if (restore_pattern(pipe) != TD_SUCCESS)
+        g_imx585_exit_status[pipe] = TD_FAILURE;
+    if (apply_clamp(pipe, TD_TRUE) != TD_SUCCESS)
+        g_imx585_exit_status[pipe] = TD_FAILURE;
     imx585_exit(pipe);
 }
 
